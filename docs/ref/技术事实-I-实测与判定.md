@@ -1,0 +1,207 @@
+# 技术事实 I. 实测与判定
+
+> 索引：`docs/ref/技术事实.md`；本文件收所有“实测/源码核对”类结论，按主题分节，编号连续。
+> 每条只留：结论 → 原因 → 现在的做法/代码位置。
+
+## 一、读取限制
+
+### I1. `UNIT_AURA` 只能告诉我们“变了”
+
+- **脱战**：`{ addedAuras, removedAuraInstanceIDs, isFullUpdate = false }`，可读。
+- **战斗中**：`isFullUpdate = <secret>`（访问报错）；`addedAuras` / `removedAuraInstanceIDs` 仍是 table，但里面是机密数据。
+- **结论**：不要解析载荷内容；事件到了就触发刷新，具体状态交给客户端容器/冷却 API。
+- **证据**：游戏内实测 2026-12-03。
+
+### I2. 等级光环没有 `baseSpellId`，必须逐级查
+
+- `AuraData` 24 个字段里没有 base 字段；`C_Spell.GetBaseSpell` 对闷棍/凿击各等级都返回自身（1776→1776、11297→11297）。
+- **结论**：一个法术的多个等级要逐个 ID 查（容器候选列表就是把各等级都列进去）。
+- **证据**：实测 2026-12-04。
+
+### I3. 两套原生倒计时格式在分钟级一致
+
+- 同一 buff（剩 184.68 秒）：冷却框自带数字 `4m`，`SetDurationText` 文字也是 `4m`；秒级差异未复现（早期“差 1 秒”更可能是取样时间差）。
+- **结论**：**用客户端自带数字**（`SetHideCountdownNumbers(false)`），不再自己挂文字；取整差异见 C4'。
+- **证据**：实测 2026-12-04。
+
+## 二、判定
+
+### I4. 学会判定用 `IsSpellKnown`
+
+- `IsSpellKnown` 是全局函数（手册里写 `C_SpellBook.IsSpellKnown`），返回 bool；多等级一个一个查，任意一个会就算会。
+- 实测：刺击 1329283=false、1329549=true；预谋 14183=true；冷血 14177 / 毒针 1329328 在当前 spec 下 false。
+- 光环/天赋类规则的学会判定要单独给 `learnedSpell`（目前只有毒药 `2842`）。
+- 切天赋后重建：`SPELLS_CHANGED` / `TRAIT_CONFIG_UPDATED` / `PLAYER_TALENT_UPDATE`。
+- **代码**：`Core.IsRuleLearned`、`Core.RefreshLearned`。
+
+### I5. ready 条件的四个布尔都可靠
+
+- `UnitAffectingCombat` / `UnitExists` / `UnitCanAttack` / `UnitIsDeadOrGhost` 都返回 bool，脱战实测正常（战斗中只用来决定“要不要显示”，不做运算）。
+- 规则级 `rule.ready` 可覆盖默认：预谋/冷血 `combat="all"`，sub 三条冷却 `combat="out"`，其余默认“战斗中”。
+- **代码**：`Core.AreReadyConditionsMet`。
+
+### I6. GCD 与 `isOnGCD`（关键坑）
+
+- GCD 期间 `C_Spell.GetSpellCooldown(id).isActive` **也是 true**，直接按它判断会把“只有 GCD”误判成“技能冷却中”。
+- `SpellCooldownInfo.isOnGCD` 是三态字段（`true` 只有 GCD / `false` 真实冷却 / `nil` 无冷却），非机密；**但它只在 `SPELL_UPDATE_COOLDOWN` 处理期间有值**，事件外读一律 nil（早期探针都在事件外读，才误判“没有这个字段”）。
+- 战斗中 duration 对象是 secret，`ignoreGCD` 读不了。
+- **现在的做法**（同 FA 的 `UpdateSpellCooldownGCD`）：
+  1. `SPELL_UPDATE_COOLDOWN` 里把 `isOnGCD` 缓存进 `ns.gcdCache[spellId]`；
+  2. `IsRuleReady`：`isActive=false` → 就绪；`isActive=true` → 先看 `GetSpellCooldownDuration(id, true):IsZero()`；
+  3. 读不到 → 用缓存 `isOnGCD == true`；
+  4. 不用阈值、不猜时间。
+- **代码**：`Core.UpdateCooldownGCD`、`Core.IsRuleReady`；参考 `_ref/ForeverAuras/SpellCooldown.lua`。
+
+### I7. 条件触发类 ready：`IsSpellUsable` 不含冷却
+
+- `C_Spell.IsSpellUsable(id)` 返回 `isUsable, insufficientPower`，含反应条件/资源，**不含冷却**。
+- 还击用 `available = { type = "spellUsable", spell = 14251 }`：先过 `available`，再走同一套冷却/GCD 判断（不是技能特判）。
+- **代码**：`Core.IsRuleReady` 开头的 `available` 分支。
+
+### I8. 冷血的 `armedAura`
+
+- 冷血 14177 释放后先生成自身 buff，消耗后才进冷却；只查冷却会让 main 的 ready 图标按完不消失。
+- 用 `C_Spell.IsSpellUsable(14177)` 判断“当前能否施放”：buff 在时 false、进冷却时 false、冷却结束 true。
+- 它只回答“能不能放”，不区分 buff/冷却/沉默；冷却本身仍由 `GetSpellCooldown` 判。
+- 战斗中读不到玩家光环（`GetPlayerAuraBySpellID` 受限、`GetCooldownAuraBySpellID` 返回 nil），所以不用光环检测。
+- **代码**：`Core.IsRuleReady` 的 `armedAura` 分支。
+- **2026-12-20 更新**：`ready` 模式默认 `usable = true` 后，`cold_blood_ready` 特判已删除；冷血就绪由通用默认 `usable` 检查一次 `C_Spell.IsSpellUsable(14177)`。
+
+## 三、AuraContainer 实测
+
+### I9. CDM 条目分两类：目标减益 / 自身光环
+
+- **目标光环**（`selfAura=false`、`hasAura=true`）：割裂 `200247`、出血 `200240`，只跟**当前目标**，切换即缺失。
+- **自身光环**（`selfAura=true`、`hasAura=false`）：闷棍 `200232`、凿击 `200223`，跟的是**玩家身上**的隐藏辅助 buff，切目标/没目标都不消失。
+- 辅助法术不在技能书、非有害、`IsSpellKnown=false`：凿击 `1324481`、闷棍 `1324482-4`、致盲 `1324477`、肾击 `1324474/5`。
+- **证据**：实测 2026-12-07。
+
+### I10. 闷棍 = 玩家自身隐藏 buff `1324484`
+
+- 命中后玩家身上出现 helpful 自身 buff「闷棍」`1324484`（3 级，45 秒），与目标 `11297` 的剩余逐秒一致；目标身上没有它；到期同时消失。
+- CDM 的闷棍条目 `200232 isKnown=false`（CDM 用 `1324482-4` 判学会，技能书是 `11297`），所以 CDM 里配置不上——`track` 容器就是为了补这个。
+
+### I11. 凿击 = 玩家自身隐藏 buff `1324481`
+
+- 探针实测：命中后 CDM `200223` 的 frame `isActive=true`、`auraDataUnit=player`，约 4 秒后隐藏；中途 `target=nil` 仍显示；其他技能不触发。
+- 战斗中 `auraInstanceID`、缓存 spell/duration 都是 secret，能读的只有 `auraDataUnit`、`isActive`。
+
+### I12. 容器能显示隐藏光环
+
+- 固定 `player` 容器 + `filter = "HELPFUL|INCLUDE_NAME_PLATE_ONLY"` + 候选 `1324484/1324481`：脱战/战斗中都能显示，破控或到期即消失，倒计时由容器自己画。
+- 默认 `HELPFUL` 看不到隐藏光环，**必须带 `INCLUDE_NAME_PLATE_ONLY`**。
+- 结论：不需要 CDM 配置，也不需要读秒数。
+- **证据**：实测 2026-12-07。
+
+### I13. 致盲/肾击可进容器，偷袭不行
+
+- 致盲 `2094` → 自身 `1324477`，容器显示，倒计时 9 秒。
+- 肾击 `408/8643` → 自身 `1324474/1324475`，容器显示，倒计时 2 秒（实际时长看连击点）。
+- 偷袭 `1833` → 容器无图标；扫 `1324000–1325200` 没有对应 helper，只能走目标路径（见 I16）。
+- 低等级 helper 未逐级验证。
+
+### I14. 容器能显示普通自身 buff，战斗中照常
+
+- 临时容器 `HELPFUL|INCLUDE_NAME_PLATE_ONLY` + 候选 `2983/8696/11305/5277`、绑 `player`：战斗中放疾跑，图标正常出现。
+- `INCLUDE_NAME_PLATE_ONLY` 不是“只显示隐藏光环”，普通 helpful 增益同样被匹配。
+- 剩余时间读不到（机密），也不需要读——这就是 track 能把隐藏光环和普通 buff 混排的原因。
+- **证据**：实测 2026-12-09。
+
+### I15. 一个容器可同时显示多个图标
+
+- 闷棍 + 致盲（不同怪）同时出现两个图标，闷棍 + 凿击同样。
+- 结论：单容器多图标成立，不需要每技能一个容器；顺序按容器默认排序。
+
+### I16. target 容器（`HARMFUL|PLAYER`）显示偷袭
+
+- 固定 `target` 容器、候选 `1833`：对当前目标放偷袭显示图标 + 3 秒倒计时；昏迷结束/切目标即空。
+- “只认自己上的”由 `HARMFUL|PLAYER` 保证（未用第二个盗贼实测“别人上的不显示”）。
+- 不做 GUID 记录、不做跨目标记忆。
+
+### I17. 毒针 `1310703` 可进 track
+
+- 毒针是普通 helpful 自身 buff（6 秒，毒药伤害/上毒几率加成），不是隐藏 helper；track 容器能显示，截图倒计时 5 秒。
+- 不需要为它单独拆 group/filter。
+
+## 四、CDM 绞喉与毒药
+
+### I18. 绞喉 frame `200242` 常驻
+
+- `200242`（BuffBar，spell `11289`，linked `703/8631/8632/8633/11289/11290`）的 item frame 在 CDM 里**一直存在**，没有绞喉时 `isActive=false`。
+- 上绞喉 → `isActive=true`、`auraDataUnit=target`；切到无绞喉目标 → `false`/`nil`；切回 → `true`；结束/移除 → `false`。
+- `IsShown` 在战斗中/未激活时可能是 secret 或调用报错，**不可靠**；只读 `isActive`/`auraDataUnit`。
+- 把绞喉条目从 CDM 移除并保存 → frame 变 0；恢复并保存 → 回到 1；`C_CooldownViewer.SetLayoutData` 在保存时触发。
+- **代码**：`Core.lua` 的 `FindGarroteFrame`（本地）/ `Core.GetCDMState`。
+
+### I19. 涂毒事件：cast 有、装备变化没有
+
+- 涂毒触发 `UNIT_SPELLCAST_START` / `UNIT_SPELLCAST_SUCCEEDED`，`spellID` 是毒药施放法术（`11338` 速效 IV、`11355` 致命 III）；随后才有 `BAG_UPDATE*` / `ITEM_COUNT_CHANGED`。
+- **`PLAYER_EQUIPMENT_CHANGED` 不触发**，只监听装备变化会等很久。
+- 施放成功早于武器附魔数据更新（曾试监听 cast + 法术名、再加 `UNIT_INVENTORY_CHANGED`，都只是增加复杂度）。
+- **定稿**：不监控涂毒施法；保留装备变化、目标变化、`BAG_UPDATE_DELAYED`、登录/进世界；用户实机确认涂毒后 `BAG_UPDATE_DELAYED` 能触发刷新。
+
+### I20. 毒药读取与 `enchantID` 白名单
+
+- `C_Item.GetWeaponEnchantInfo(slot)` 返回**一张表**（每槽 2 条：`[1]` 是 Temporary 空记录、`[2]` 才是 Imbue），字段 `hasEnchant / enchantType / timeLeft(毫秒) / charges / enchantID / enchantIconID`。
+- 只认 `Imbue(3)` + 白名单，`Temporary` 不算。
+- 实测样例：**623 = 速效 IV**、**624 = 速效 V**（2026-12-11 主手实测，`enchantIconID=132273`）、**626 = 致命 III**、**627 = 致命 IV**（2026-12-14 副手实测：`GetWeaponEnchantInfo` 返回表里 `[2].enchantID=627`、`enchantIconID=132290`，tooltip 为「致命毒药 IV」）。2026-12-18 起，完整 25 个附魔 ID 由 `tools/ids.py poison` 从客户端 DB2 关系链生成（见 J3），不再手工逐个补。2026-12-18 build 71542 实机涂毒验证：主手致伤毒药 II 的 `enchantID=704` 命中白名单（见 J3）。
+- **武器附魔 ID ≠ 法术 ID**：`11338`/`11355` 是涂毒施放法术；`C_Spell.GetSpellInfo(624)` 返回“心灵之火”，不能反查附魔名。
+- 战斗实测主副手字段可读、不是 secret；读取时仍 `pcall` + `issecretvalue` 保护。
+- **代码**：`Core.UpdatePoisonState`。
+
+## 五、样式
+
+### I21. CDM 图标配方（自绘图标与客户端绘制图标共用）
+
+- CDM mask/overlay 用 **atlas**：`UI-HUD-CoolDownManager-Mask` / `-IconOverlay`；直接 `SetTexture(fileID)` 只会出现顶部白条/底部黄线。
+- 遮罩要挂在**图标纹理**上（`icon:AddMaskTexture`），挂按钮会把倒计时数字一起裁掉。
+- 边框 overlay 放在比 host 大一圈的子 frame 上（按钮 OVERLAY 层会被图标盖住），外扩 9 像素。
+- 扫秒用 `UI-HUD-CoolDownManager-Icon-Swipe`；颜色跟 CDM 常量——光环用 `ITEM_AURA_COLOR`（金）、其余用 `ITEM_COOLDOWN_COLOR`；`SetEdgeTexture` 会多一圈白边，CDM 不靠它。
+- **代码**：`Native.lua` 的 `BuildIconLayers`。
+
+### I22. 扫秒方向语义（2026-12-04 定稿）
+
+- **光环（剩余多久）**：由亮变暗（暗 = 已过）→ `SetReverse(true)`。
+- **冷却（还有多久好）**：由暗变亮（亮 = 已过）→ `SetReverse(false)`。
+- 两者方向相反，不要统一。
+
+## 六、死亡印记 / 绞喉的客户端事实（2026-12-20，build 71542）
+
+### I23. 战斗中的连击点可读，变化事件含 `COMBO_POINTS`
+
+- 55 级盗贼实测：战斗中 `UnitPower("player", Enum.PowerType.ComboPoints)` 始终返回**非 secret 数字**，从 0 到 5 并消耗回 0；`UnitPowerMax(..., ComboPoints)=5`。`C_Secrets.GetPowerTypeSecrecy(ComboPoints)=0`（`NeverSecret`），`ShouldUnitPowerBeSecret("player", ComboPoints)=false`。
+- 同一时段能量是 secret：`GetPowerTypeSecrecy(Energy)=2`、`ShouldUnitPowerBeSecret("player", Energy)=true`；新方案不直接读能量。
+- `GetComboPoints("player","target")` 会滞后：消耗后出现 `UnitPower=0` 但 `GetComboPoints=5` 的瞬间，切换目标时还会 `UnitPower=1 / GetComboPoints=0`。**连击点主数据用 `UnitPower`，不要用 `GetComboPoints`。**
+- 精简观察器（120 条环形、不丢弃）记录了战斗中 0→1→3→4→5→0：每次 CP 变化都收到 `UNIT_POWER_FREQUENT` 和 `UNIT_POWER_UPDATE`，第二项载荷均为 `"COMBO_POINTS"`；两者都带新 CP 值，`GetComboPoints` 偶有滞后。**Ding 只需听 `UNIT_POWER_FREQUENT` 并过滤 `COMBO_POINTS`，无需额外注册 `UNIT_POWER_UPDATE`。** 早先“FREQUENT 可能缺事件”的现象来自旧观察器满 300 条后停止写入，不是客户端漏发。
+
+### I24. 鬼魅免潜行后绞喉 `IsSpellUsable` 为真，可直接复用还击逻辑
+
+- 战斗内、非潜行、目标可攻击时，施放鬼魅攻击 `14278` 前 `C_Spell.IsSpellUsable(11290)` 为 `false,false`；施放后的快照为 `true,false`（未出现 `noPower`）。随后**不潜行施放绞喉 `11290` 成功**，成功事件时仍是 `true,false`；绞喉施放后恢复 `false,false`。
+- 结论：**绞喉的“当前能不能放”直接复用还击的 `usable=true` / `C_Spell.IsSpellUsable`，不需要另查鬼魅光环或 CDM 特效。** 当前 `Rules.lua` 即此实现。
+- 对照：CDM 的鬼魅技能条目（`EssentialCooldownViewer`、`cooldownID=200236`、spell `14278`）战斗内 `isActive` 始终为 true，只有 `auraDataUnit` 在 `nil→player→nil` 短暂变化，**不是可靠的特效存在信号**；没有查到 `1329326` 的 CDM frame。战斗内直接查 `GetPlayerAuraBySpellID(14278/1329326)` 为 nil、`GetUnitAuras("player", ...)` 报 `ForceTaint_Strong`，**不能把 nil/报错当作光环不存在**。这两条备选未采用。
+
+### I25. Essential/Utility 技能 frame 也能监控目标 debuff
+
+- 70425 源码：`CooldownViewerCooldownItemMixin:RefreshData()` 同样调用 `RefreshAuraInstance()`；`CheckCacheCooldownValuesFromAura()` 在 `GetAuraDataCached()` 非空时用光环 duration 显示冷却刷/倒计时。没有光环时图标仍保留，只是不显示光环冷却刷。因此玩家可以把绞喉/割裂放在 Essential/Utility 里监控目标 debuff。
+- 四类 item 的 `RefreshData()` 都会调用 `RefreshAuraInstance()`：共用 `GetAuraData()` 只取当前活跃且关联匹配的光环，找到就设置 `auraDataUnit` 为 `"player"` 或 `"target"`，找不到就清成 `nil`。所以对匹配到的绞喉/割裂 frame，**统一用 `auraDataUnit == "target"` 判定目标 debuff，不分 viewer**。
+- `isActive` 的语义不同：Essential/Utility 走基类 `ShouldBeActive()`（`cooldownID ~= nil`，只说明条目已配置）；BuffIcon/BuffBar 的 `ShouldBeActive()` 才检查被跟踪光环是否还在。统一判目标 debuff 不读 `isActive`。
+- 战斗中 `auraDataUnit` 可读、不是 secret：I11 记录 CDM frame 战斗中 `auraDataUnit`、`isActive` 可读，而 `auraInstanceID`、缓存 spell/duration 是 secret；I24 更直接在 `EssentialCooldownViewer` 的 `200236` 上战斗内观察到 `auraDataUnit` 的 `nil→player→nil` 变化。Utility 与 Essential 共用 `CooldownViewerCooldownItemMixin`。
+- 代码：`Core.lua` 的 `ReadCDMActive(frame, expectedUnit)` 只读 `auraDataUnit`（绞喉/割裂 expectedUnit 为 `"target"`，切割为 `"player"`）；`FindDebuffFrame` 仍只返回 frame，缓存不记 viewer。离线用例覆盖四类 viewer：`isActive=true` 且 `auraDataUnit=nil` 不算，`auraDataUnit="target"` 才算（含 BuffBar isActive=false 的反向用例）。2026-12-22 用户实机验收通过：实战中绞喉/割裂的 CDM 缺失提醒显示正常，四类 viewer 与切目标场景的 `auraDataUnit == "target"` 判据均通过，`isActive` 不参与判定。
+
+### I26. 靴中剑天赋等级读取（DB2 + 71542 非战斗实机）
+
+- 客户端 DB2（1.60.1.71542）：潜行者职业树 `1111`；靴中剑 `TraitNode` `105750` → `TraitNodeXTraitNodeEntry` `127946`（`TraitNodeEntryID=130479`）→ `TraitNodeEntry` `130479`（`TraitDefinitionID=135280`、`MaxRanks=5`）；`TraitDefinition 135280` 的 `SpellID=1329286`。
+- **71542 非战斗实机**：`C_Traits.GetConfigIDByTreeID(1111)` 返回 **nil**，不能用于取当前配置；`C_ClassTalents.GetActiveConfigID()` 返回 `1240266`（number，非 secret），`C_Traits.GetConfigInfo(1240266).treeIDs={1111}`；`C_Traits.GetNodeInfo(1240266, 105750)` 可读，`ranksPurchased=5`、`maxRanks=5`、`activeRank=5`、`currentRank=5`，均非 secret。当前角色靴中剑 5/5。
+- `C_Traits.GetNodeInfo` 以错误 configID 调用会报 `bad argument #1 ... Usage: local nodeInfo = C_Traits.GetNodeInfo(configID, nodeID)`。
+- **未知**：战斗内、以及 `TRAIT_CONFIG_UPDATED` / `PLAYER_TALENT_UPDATE` 投递尚未实测。代码优先用 `C_ClassTalents.GetActiveConfigID()`，`C_Traits.GetConfigIDByTreeID` 只作后备。
+
+### I27. 切割（Slice and Dice）CDM 条目与自身光环（71542 只读实机）
+
+- 工坊只读实机（2026-12-22，build 1.60.1.71542）：用 `C_CooldownViewer.GetCooldownViewerCategorySet` 扫描非负类别，找到两条切割 CDM 条目：`200249`（category 0 Essential）与 `200248`（category 2 TrackedBuff）；`spellID` 都是 `6774`，`linkedSpellIDs` 都同时包含 `5171`、`6774`（顺序略有不同），技能名均为「切割」，`selfAura=true`、`hasAura=false`、`isActive` 当前不可靠，未发现仅命中 `5171` 的其他条目。
+- 客户端 DB2（1.60.1.71542）：`SkillLineAbility` 中潜行者（ClassMask 8、SkillLine 253）的切割只有 `5171`（等级 1）和 `6774`（等级 2，`SupercedesSpell=5171`）；`6434` 同名但没有 SkillLineAbility，不能加入技能池。两个强效等级都把攻击速度光环施加给施法者自身（`EffectAura=319`，`ImplicitTarget_0=1`），是自身增益，不是目标减益。
+- 结论：切割监控的 CDM 状态读 `auraDataUnit == "player"`，不能用 `"target"`；`Core.lua` 的 `SLICE_AND_DICE`（`cooldownID=200249`，同时按 `spellID/linkedSpellIDs` 匹配，兜底命中 `200248`）独立缓存/重试。`isActive` 不参与判定；实机只读时 `hasAura=false`，未实际施放验证 `auraDataUnit` 变化，列入待办真机验收。
+
+### I28. 肾击 targetdebuff 实战验收（2026-12-22）
+
+- 用户实战：对目标施放肾击后，目标区域的「肾击 · 目标」显示；效果结束/被驱散后消失；切到没有肾击的目标隐藏，切回仍有肾击的目标重新显示。
+- 结论：`Rules.lua` 的肾击 `targetdebuff` 用 `auraIDs = { 408, 8643 }` 可用，原「待实测后修正」注释已删除。I13 记录的 `1324474/1324475` 是当时自身隐藏 helper 路径的观察；当前目标区域直接用施放法术 ID `408/8643` 已被实战验证。

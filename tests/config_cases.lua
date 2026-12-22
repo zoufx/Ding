@@ -1,0 +1,1892 @@
+-- tests/config_cases.lua
+-- 配置窗口、区域 CRUD、两段图标池与原生入口的离线用户流程。
+
+local C = NS.Config
+local UI = C.ui
+local E = NS.EditMode
+local LIB = E.library
+
+local function copyValue(value)
+  if type(value) ~= "table" then return value end
+  local out = {}
+  for k, v in pairs(value) do out[copyValue(k)] = copyValue(v) end
+  return out
+end
+
+local function countKeys(value)
+  local n = 0
+  for _ in pairs(value or {}) do n = n + 1 end
+  return n
+end
+
+local function click(button)
+  assert(button, "缺少要点击的按钮")
+  local fn = button:GetScript("OnClick")
+  assert(fn, "按钮没有 OnClick")
+  fn(button, "LeftButton")
+end
+
+local function hover(frame, enter)
+  local fn = frame:GetScript(enter and "OnEnter" or "OnLeave")
+  if fn then fn(frame) end
+end
+
+local function hasText(host, needle)
+  for _, item in ipairs(host._dynamic or {}) do
+    if type(item.GetText) == "function" then
+      local text = item:GetText()
+      if type(text) == "string" and string.find(text, needle, 1, true) then return true end
+    end
+  end
+  return false
+end
+
+local function areaRow(id)
+  for _, row in ipairs(UI.areaRows or {}) do
+    if row._areaId == id then return row end
+  end
+end
+
+local function poolCell(skillId)
+  for _, cell in ipairs(UI.poolCells or {}) do
+    if cell._skillId == skillId then return cell end
+  end
+end
+
+local function modeTile(list, skillId, mode)
+  for _, tile in ipairs(list or {}) do
+    if tile._skillId == skillId and tile._mode == mode then return tile end
+  end
+end
+
+local function areaTypeDropdownOptions()
+  local dropdown = assert(UI.areaTypeDropdown, "缺少区域类型下拉")
+  dropdown:GenerateMenu()
+  return dropdown._menuOptions or {}
+end
+
+local function chooseAreaType(value)
+  for _, option in ipairs(areaTypeDropdownOptions()) do
+    if option.value == value then
+      option.setSelected(value)
+      areaTypeDropdownOptions()
+      return option
+    end
+  end
+  error("找不到区域类型选项：" .. tostring(value))
+end
+
+local EXPECTED_GOLD = "|cffffd100"
+local EXPECTED_RESET = "|r"
+local EXPECTED_SKILL_TIPS = {
+  cheap_shot = {
+    name = "偷袭", areas = "目标", modes = {
+      { key = "targetdebuff", label = "目标", body = "你施加给当前目标的偷袭效果存在时显示，切换目标或效果结束即消失" },
+    },
+  },
+  cold_blood = {
+    name = "冷血", areas = "技能", modes = {
+      { key = "ready", label = "就绪", body = "冷却就绪，技能可用，目标可攻击时显示" },
+      { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
+    },
+  },
+  gouge = {
+    name = "凿击", areas = "追踪", modes = {
+      { key = "selfbuff", label = "追踪", body = "对敌人释放凿击后显示，切换目标不影响追踪，直到凿击效果结束" },
+    },
+  },
+  strike = {
+    name = "刺击", areas = "技能", modes = {
+      { key = "ready", label = "就绪", body = "冷却就绪，技能可用，战斗中，目标可攻击；敏锐天赋「靴中剑」点满 5 级时，连击点小于等于 3 时显示" },
+    },
+  },
+  rupture = {
+    name = "割裂", areas = "技能", modes = {
+      {
+        key = "missing", label = "缺失",
+        body = "战斗中，目标可攻击，客户端当前可施放，目标没有割裂，连击点 4/5 时显示",
+        warning = "需要在暴雪CDM配置割裂监控才生效",
+      },
+    },
+  },
+  slice_and_dice = {
+    name = "切割", areas = "技能", modes = {
+      {
+        key = "missing", label = "缺失",
+        body = "战斗中，目标可攻击，客户端当前可施放，自身没有切割，连击点 1 及以上时显示",
+        warning = "需要在暴雪CDM配置切割监控才生效",
+      },
+    },
+  },
+  death_mark = {
+    name = "死亡印记", areas = "技能 | 目标", modes = {
+      {
+        key = "ready", label = "就绪",
+        body = "冷却就绪，技能可用，战斗中，目标可攻击，目标有绞喉和割裂，连击点 4/5 时显示",
+        warning = "需要在暴雪CDM配置绞喉和割裂监控才生效",
+      },
+      { key = "targetdebuff", label = "目标", body = "你施加给当前目标的死亡印记效果存在时显示，切换目标或效果结束即消失" },
+    },
+  },
+  poison = {
+    name = "毒药", areas = "技能", modes = {
+      { key = "missing", label = "缺失", body = "目标可攻击，任一已装备武器缺少有效毒药，或其毒药剩余时间不足 5 分钟、剩余次数不足 20 时显示" },
+    },
+  },
+  poison_needle = {
+    name = "毒针", areas = "追踪", modes = {
+      { key = "selfbuff", label = "追踪", body = "获得毒针效果时显示，效果结束即消失" },
+    },
+  },
+  sprint = {
+    name = "疾跑", areas = "追踪", modes = {
+      { key = "selfbuff", label = "追踪", body = "获得疾跑效果时显示，效果结束即消失" },
+    },
+  },
+  garrote = {
+    name = "绞喉", areas = "技能", modes = {
+      {
+        key = "missing", label = "缺失",
+        body = "战斗中，目标可攻击，客户端当前可施放，目标没有绞喉，连击点小于等于 3 时显示",
+        warning = "需要在暴雪CDM配置绞喉监控才生效",
+      },
+    },
+  },
+  kidney_shot = {
+    name = "肾击", areas = "技能 | 目标", modes = {
+      { key = "cooldown", label = "冷却", body = "冷却中时显示" },
+      { key = "targetdebuff", label = "目标", body = "你施加给当前目标的肾击效果存在时显示，切换目标或效果结束即消失" },
+    },
+  },
+  blind = {
+    name = "致盲", areas = "追踪", modes = {
+      { key = "selfbuff", label = "追踪", body = "对敌人释放致盲后显示，切换目标不影响追踪，直到致盲效果结束" },
+    },
+  },
+  riposte = {
+    name = "还击", areas = "技能", modes = {
+      { key = "ready", label = "就绪", body = "冷却就绪，技能可用，战斗中，目标可攻击时显示" },
+    },
+  },
+  evasion = {
+    name = "闪避", areas = "追踪", modes = {
+      { key = "selfbuff", label = "追踪", body = "获得闪避效果时显示，效果结束即消失" },
+    },
+  },
+  sap = {
+    name = "闷棍", areas = "追踪", modes = {
+      { key = "selfbuff", label = "追踪", body = "对敌人释放闷棍后显示，切换目标不影响追踪，直到闷棍效果结束" },
+    },
+  },
+  premeditation = {
+    name = "预谋", areas = "技能", modes = {
+      { key = "ready", label = "就绪", body = "冷却就绪，技能可用，目标可攻击，连击点小于等于 3 时显示" },
+      { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
+    },
+  },
+  ghostly_strike = {
+    name = "鬼魅攻击", areas = "技能", modes = {
+      {
+        key = "ready", label = "就绪",
+        body = "冷却就绪，技能可用，战斗中，目标可攻击，目标没有绞喉时显示",
+        warning = "需要在暴雪CDM配置绞喉监控才生效",
+      },
+      { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
+    },
+  },
+}
+
+local function expectedConditionText(mode)
+  local text = mode.body
+  if mode.warning then
+    text = text .. "，" .. EXPECTED_GOLD .. mode.warning .. EXPECTED_RESET
+  end
+  return text
+end
+
+local function expectedPoolLines(skillId)
+  local entry = assert(EXPECTED_SKILL_TIPS[skillId], "缺少技能池期望：" .. tostring(skillId))
+  local lines = { entry.name, "支持区域：" .. entry.areas, "支持监控：" }
+  for _, mode in ipairs(entry.modes) do
+    lines[#lines + 1] = "    " .. mode.label .. "：" .. expectedConditionText(mode)
+  end
+  return lines
+end
+
+local function expectedModeCondition(skillId, modeKey)
+  local entry = assert(EXPECTED_SKILL_TIPS[skillId], "缺少技能期望：" .. tostring(skillId))
+  for _, mode in ipairs(entry.modes) do
+    if mode.key == modeKey then return expectedConditionText(mode) end
+  end
+  error("缺少模式期望：" .. tostring(skillId) .. "/" .. tostring(modeKey))
+end
+
+local function expectedModeTitle(skillId, modeKey)
+  local entry = assert(EXPECTED_SKILL_TIPS[skillId], "缺少技能期望：" .. tostring(skillId))
+  for _, mode in ipairs(entry.modes) do
+    if mode.key == modeKey then return entry.name .. " · " .. mode.label end
+  end
+  error("缺少模式标题期望：" .. tostring(skillId) .. "/" .. tostring(modeKey))
+end
+
+local function textLinesEqual(actual, expected)
+  if #actual ~= #expected then return false end
+  for i = 1, #expected do
+    if actual[i] ~= expected[i] then return false end
+  end
+  return true
+end
+
+local function textLinesDiff(actual, expected)
+  local max = math.max(#actual, #expected)
+  for i = 1, max do
+    if actual[i] ~= expected[i] then
+      return tostring(i) .. ": " .. tostring(actual[i]) .. " <> " .. tostring(expected[i])
+    end
+  end
+end
+
+local function checkAreaTooltipTexts(areaType, tiles)
+  local checked = 0
+  for _, option in ipairs(NS.Areas.EligibleOptions(areaType)) do
+    local tile = assert(modeTile(tiles, option.skill.id, option.mode),
+      "缺少区域图标：" .. option.skill.id .. "/" .. option.mode)
+    assert(tile._usable == true, "区域图标应为可用：" .. option.skill.id .. "/" .. option.mode)
+    hover(tile, true)
+    local title = expectedModeTitle(option.skill.id, option.mode)
+    local condition = expectedModeCondition(option.skill.id, option.mode)
+    local expected = { title, condition }
+    check("界面：" .. areaType .. " 区域图标完整文案：" .. title,
+      textLinesEqual(TOOLTIP.lines, expected)
+      and TOOLTIP.colors and TOOLTIP.colors[2]
+      and TOOLTIP.colors[2][1] == 1 and TOOLTIP.colors[2][2] == 1 and TOOLTIP.colors[2][3] == 1
+      and not table.concat(TOOLTIP.lines, "\n"):find("额外判断", 1, true),
+      textLinesDiff(TOOLTIP.lines, expected))
+    hover(tile, false)
+    checked = checked + 1
+  end
+  return checked
+end
+
+local function visibleSkills(areaId)
+  for _, entry in ipairs(NS.lastAreas or {}) do
+    if entry.area.id == areaId then
+      local ids = {}
+      for _, item in ipairs(entry.skills or {}) do ids[#ids + 1] = item.skill.id end
+      return ids
+    end
+  end
+  return {}
+end
+
+local function containerFor(areaId)
+  return _G["DingArea_" .. tostring(areaId)]
+end
+
+local function startDrag(tile)
+  local fn = assert(tile and tile:GetScript("OnDragStart"), "图标不可拖动")
+  fn(tile)
+end
+
+local function rect(frame, left, bottom, width, height)
+  frame._rect = { left = left, bottom = bottom, width = width, height = height }
+end
+
+-- 离线没有真实排版；按窗口里的网格位置给控件补上屏幕矩形，用于 CDM 式拖动命中测试。
+local function assignGeometry()
+  if not UI.displayHeader or not UI.hiddenHeader then return end
+  rect(UI.displayHeader, 0, 480, 252, 22)
+  rect(UI.hiddenHeader, 0, 260, 252, 22)
+  local shownRows = math.max(1, math.ceil(#UI.shownTiles / 5))
+  local shownHeight = math.max(58, shownRows * 58)
+  rect(UI.displayGrid, 13, 340, 239, shownHeight)
+  for i, tile in ipairs(UI.shownTiles) do
+    local row = math.floor((i - 1) / 5)
+    rect(tile, 13 + ((i - 1) % 5) * 46, 340 + shownHeight - 58 - row * 58, 46, 58)
+  end
+  rect(UI.hiddenGrid, 13, 100, 239, 116)
+  for i, tile in ipairs(UI.hiddenTiles) do
+    local row = math.floor((i - 1) / 5)
+    rect(tile, 13 + ((i - 1) % 5) * 46, 100 + 116 - 58 - row * 58, 46, 58)
+  end
+end
+
+local function updateDrag()
+  local monitor = UI.dragMonitor
+  local fn = monitor and monitor:GetScript("OnUpdate")
+  if fn then fn(monitor, 0) end
+end
+
+local function mouseUp(button)
+  local monitor = UI.dragMonitor
+  local fn = monitor and monitor:GetScript("OnEvent")
+  if fn then fn(monitor, "GLOBAL_MOUSE_UP", button or "LeftButton") end
+end
+
+local function dragTo(source, target, cursorX)
+  startDrag(source)
+  assignGeometry()
+  local x, y
+  if target == UI.displayHeader then
+    x, y = 80, 491
+  elseif target == UI.hiddenHeader then
+    x, y = 80, 271
+  elseif target == UI.hiddenGrid then
+    x, y = 80, 150
+  else
+    local targetRect = assert(target and target._rect, "拖放目标没有屏幕矩形")
+    local after = cursorX ~= nil and cursorX >= 23
+    x = targetRect.left + (after and targetRect.width * 0.8 or targetRect.width * 0.2)
+    y = targetRect.bottom + targetRect.height / 2
+  end
+  CURSOR_X, CURSOR_Y = x, y
+  updateDrag()
+  mouseUp("LeftButton")
+  advance(0)
+end
+
+local function cancelDrag(tile)
+  startDrag(tile)
+  assignGeometry()
+  CURSOR_X, CURSOR_Y = 0, 0
+  updateDrag()
+  mouseUp("RightButton")
+  advance(0)
+end
+
+local function clickRename(areaId)
+  local row = assert(areaRow(areaId), "找不到区域行")
+  assert(row._actionButton and row._actionButton:IsShown(), "重命名按钮未显示")
+  click(row._actionButton)
+end
+
+local function clickDelete(areaId)
+  local row = assert(areaRow(areaId), "找不到区域行")
+  assert(row._deleteButton and row._deleteButton:IsShown(), "删除按钮未显示")
+  click(row._deleteButton)
+end
+
+-- 清理旧用例留下的区域，从“新角色没有区域”开始。
+C.Close()
+E.editing = false
+E.staged = {}
+E.dirty = false
+DingCharacterDB.nextAreaId = 1
+for _, area in ipairs(copyValue(DingCharacterDB.areas)) do NS.Areas.Delete(area.id) end
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+DingDB = DingDB or { errorLog = {}, perf = {} }
+advance(0)
+SHOW_UI_PANEL_CALLS = {}
+MENU_OPENED = {}
+DRAGGED_ITEM = { pickups = {}, clears = 0 }
+SOUNDS_PLAYED = {}
+CURSOR_X, CURSOR_Y = 0, 0
+TOOLTIP = { shown = false, owner = nil, lines = {} }
+SettingsPanel.shown = true
+
+-- 配置页用例显式把 18 个预置技能都设为已学；需要验证「未学会」的用例再逐项改 LEARNED。
+local function setSkillLearned(skillId, learned)
+  local skill = NS.GetSkill(skillId)
+  for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = learned end
+  if skill.learnedSpell then LEARNED[skill.learnedSpell] = learned end
+end
+for _, skill in ipairs(NS.Areas.Skills()) do setSkillLearned(skill.id, true) end
+NS.RefreshLearned()
+CooldownViewerSettings = CreateFrame("Frame", "CooldownViewerSettings", UIParent)
+CooldownViewerSettings:SetSize(399, 609)
+CooldownViewerSettings:Hide()
+
+-- 1. 首页：原生窗口、列表行、静态标题、底部 footer、紧凑 5 列与只读池。
+check("配置：新角色没有区域", #NS.Areas.List() == 0)
+SlashCmdList["DING"]("")
+check("配置：无参数 /ding 打开独立窗口", C.frame and C.frame:IsShown())
+check("配置：默认进入技能池首页", C.view == "pool" and C.selectedAreaId == nil)
+check("界面：窗口继承原生 ButtonFrameTemplate，标题为 Ding",
+  C.frame.template == "ButtonFrameTemplate" and C.frame.title == "Ding")
+check("界面：窗口左上角原生 portrait 位加载 Ding 图标",
+  C.frame.PortraitContainer and C.frame.PortraitContainer.portrait
+  and C.frame.PortraitContainer.portrait.texture == "Interface\\AddOns\\Ding\\Media\\DingPortrait.tga")
+check("界面：窗口仍为 540×640，按新总概念说明区与原生 footer 重算滚动视口",
+  C.frame.size[1] == 540 and C.frame.size[2] == 640
+  and UI.sidebar.size[2] == 446 and UI.areaScroll.size[2] == 362
+  and UI.areaScroll.lastPoint and UI.areaScroll.lastPoint.y == -74
+  and UI.rightScroll.size[2] == 430
+  and UI.rightHost.lastPoint and UI.rightHost.lastPoint.y == 136)
+check("界面：右栏用原生 InsetFrameTemplate 内容底板",
+  UI.rightInset and UI.rightInset.template == "InsetFrameTemplate"
+  and UI.rightInset.parent == UI.rightHost)
+check("界面：侧栏技能池行高 26",
+  UI.homeButton.size[2] == 26)
+check("界面：新建区域改 16×16 纯图标加号（editmode-new-layout-plus），在区域标题行右侧",
+  UI.createButton.size[1] == 16 and UI.createButton.size[2] == 16
+  and UI.createButton:GetText() == ""
+  and UI.createButton.textures and UI.createButton.textures[1]
+  and UI.createButton.textures[1].atlas == "editmode-new-layout-plus"
+  and UI.createButton.lastPoint and UI.createButton.lastPoint.point == "TOPRIGHT"
+  and UI.createButton.lastPoint.relativeTo == UI.sidebar
+  and UI.createButton.lastPoint.x == -10 and UI.createButton.lastPoint.y == -48)
+check("界面：说明区只用一条原生渐变细线收口，不自绘色块",
+  UI.notesDivider and UI.notesDivider.texture == "Interface\\Common\\UI-TooltipDivider-Transparent"
+  and UI.notesDivider.size[1] == 508 and UI.notesDivider.size[2] == 8
+  and UI.notesDivider.point and UI.notesDivider.point.relativeTo == UI.notes
+  and UI.notesDivider.point.y == 6
+  and UI.notesDivider.alpha == 0.6 and not UI.notesDivider.colorTexture)
+check("界面：窗口使用 native character-panel-background 图集",
+  C.frame._nativeBg and C.frame._nativeBg.atlas == "character-panel-background")
+check("界面：配置弹层使用 DIALOG 层（菜单的 FULLSCREEN_DIALOG 层可以盖在它上面）", UI.modal.strata == "DIALOG")
+check("界面：footer 只用透明锚定容器，锚在 frame 底边 +4、高 22，不自绘黑色底板或分隔线",
+  UI.footer and UI.footer.size[2] == 22 and UI.footer.lastPoint
+  and UI.footer.lastPoint.y == 4
+  and (not UI.footer.textures or #UI.footer.textures == 0))
+check("界面：配置窗口按钮文案为「编辑模式」，锚在主窗右下 -3,+4（与 CDM UndoButton 同位置）",
+  UI.enterEditModeButton:GetText() == "编辑模式"
+  and UI.enterEditModeButton.parent == UI.footer
+  and UI.enterEditModeButton.size[1] == 112 and UI.enterEditModeButton.size[2] == 22
+  and UI.enterEditModeButton.lastPoint
+  and UI.enterEditModeButton.lastPoint.point == "BOTTOMRIGHT"
+  and UI.enterEditModeButton.lastPoint.relativeTo == C.frame
+  and UI.enterEditModeButton.lastPoint.relativePoint == "BOTTOMRIGHT"
+  and UI.enterEditModeButton.lastPoint.x == -3 and UI.enterEditModeButton.lastPoint.y == 4)
+check("界面：底部说明区在 footer 正上方、通栏同宽、固定无自绘底色",
+  UI.notes and UI.notes.parent == C.frame
+  and UI.notes.size[1] == 508 and UI.notes.size[2] == 100
+  and UI.notes.lastPoint and UI.notes.lastPoint.relativeTo == UI.footer
+  and UI.notes.lastPoint.point == "BOTTOMLEFT" and UI.notes.lastPoint.y == 4
+  and #UI.notes.textures == 1 and UI.notes.textures[1] == UI.notesDivider)
+local FOOTER_CONCEPT = table.concat({
+  "区域类型：技能区域（技能状态） | 追踪区域（自身或目标追踪的特殊光环） | 目标区域（你施加给当前目标的减益）",
+  "监控类型：就绪（技能可使用）| 冷却（技能冷却中）| 缺失（需要维持的光环或状态缺失）| 追踪（自身或目标追踪的特殊光环存在时显示）| 目标（你施加给当前目标的减益存在）",
+}, "\n")
+check("界面：底部说明区是统一总概念（区域类型 + 监控类型），不再是当前职业提示",
+  UI.noteText:GetText() == FOOTER_CONCEPT
+  and UI.noteText:GetText():find("区域类型：技能区域（技能状态） | 追踪区域", 1, true)
+  and UI.noteText:GetText():find("监控类型：就绪（技能可使用）", 1, true)
+  and not UI.noteText:GetText():find("当前职业", 1, true))
+check("界面：底部总概念在上，黄色编辑模式提示在最后一行并居右",
+  UI.noteHintText ~= nil
+  and UI.noteHintText:GetText() == "在编辑模式中调整区域位置、图标样式和显隐。"
+  and UI.noteHintText.color and UI.noteHintText.color[1] == 1
+  and UI.noteHintText.color[2] == 0.82 and UI.noteHintText.color[3] == 0
+  and UI.noteHintText.justifyH == "RIGHT"
+  and UI.noteHintText.lastPoint and UI.noteHintText.lastPoint.point == "TOPLEFT"
+  and UI.noteHintText.lastPoint.relativeTo == UI.noteText
+  and UI.noteText.lastPoint and UI.noteText.lastPoint.point == "TOPLEFT"
+  and UI.noteText.lastPoint.relativeTo == UI.notes
+  and UI.noteText.justifyH == "LEFT")
+check("界面：左下常驻说明已移除", UI.guideText == nil and UI.guideTitle == nil)
+hover(UI.enterEditModeButton, true)
+check("界面：编辑模式按钮悬停显示极简单行提示",
+  TOOLTIP.shown and #TOOLTIP.lines == 1 and TOOLTIP.lines[1]:find("位置", 1, true)
+  and TOOLTIP.lines[1]:find("图标样式", 1, true) and TOOLTIP.lines[1]:find("显隐", 1, true))
+hover(UI.enterEditModeButton, false)
+check("界面：移出提示隐藏", TOOLTIP.shown == false)
+
+-- 1b. 配置窗口位置：默认左上对齐原生 CDM 设置窗口；仅实际重叠时固定右移 63 UI（标签 55 + 8）。
+local cdmSettings = CooldownViewerSettings
+local DING_DEFAULT_POINT = { point = "TOPLEFT", relativeTo = UIParent, relativePoint = "TOPLEFT", x = 16, y = -116 }
+local function dingAtDefaultPoint()
+  local p = C.frame.lastPoint
+  return p and p.point == DING_DEFAULT_POINT.point and p.relativeTo == UIParent
+    and (p.relativePoint or p.point) == "TOPLEFT" and p.x == 16 and p.y == -116
+end
+local function setWindowRect(frame, left, top, width, height)
+  frame._rect = { left = left, bottom = 1080 - top - height, width = width, height = height }
+end
+check("窗口位置：默认左上 16,-116 对齐原生 CDM 设置窗口", dingAtDefaultPoint())
+check("窗口位置：已给原生 CDM 设置窗挂上显示/隐藏钩子",
+  cdmSettings.hookScripts and cdmSettings.hookScripts.OnShow and cdmSettings.hookScripts.OnHide)
+setWindowRect(C.frame, 16, 116, 540, 640) -- y 表示从屏幕顶部算的像素偏移
+setWindowRect(cdmSettings, 16, 116, 399, 609)
+cdmSettings:Show()
+fireFrameHook(cdmSettings, "OnShow")
+check("窗口位置：原生 CDM 设置显示且实际矩形重叠时，Ding 固定右移 63 UI、顶部保持",
+  C.frame.lastPoint and C.frame.lastPoint.point == "TOPLEFT"
+  and C.frame.lastPoint.relativeTo == cdmSettings
+  and (C.frame.lastPoint.relativePoint or C.frame.lastPoint.point) == "TOPRIGHT"
+  and C.frame.lastPoint.x == 63 and C.frame.lastPoint.y == 0)
+cdmSettings:Hide()
+fireFrameHook(cdmSettings, "OnHide")
+check("窗口位置：关闭 CDM 设置后恢复到避让前的位置", dingAtDefaultPoint())
+setWindowRect(cdmSettings, 800, 116, 399, 609)
+cdmSettings:Show()
+fireFrameHook(cdmSettings, "OnShow")
+check("窗口位置：CDM 设置被移动后实际不重叠，不避让 Ding",
+  dingAtDefaultPoint())
+setWindowRect(cdmSettings, 16, 116, 399, 609)
+cdmSettings:Hide()
+fireFrameHook(cdmSettings, "OnHide")
+C.Close()
+cdmSettings:Show()
+setWindowRect(C.frame, 16, 116, 540, 640)
+SlashCmdList["DING"]("")
+check("窗口位置：Ding 在 CDM 设置已打开且重叠时打开，也直接右移避让",
+  C.frame:IsShown() and C.frame.lastPoint and C.frame.lastPoint.relativeTo == cdmSettings
+  and C.frame.lastPoint.point == "TOPLEFT"
+  and (C.frame.lastPoint.relativePoint or C.frame.lastPoint.point) == "TOPRIGHT"
+  and C.frame.lastPoint.x == 63 and C.frame.lastPoint.y == 0)
+C.frame:ClearAllPoints()
+C.frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 950, -80)
+cdmSettings:Hide()
+fireFrameHook(cdmSettings, "OnHide")
+check("窗口位置：避让期间被其它插件挪走 Ding 后，CDM 关闭不强行还原",
+  C.frame.lastPoint and C.frame.lastPoint.relativeTo == UIParent
+  and C.frame.lastPoint.x == 950 and C.frame.lastPoint.y == -80)
+C.frame:ClearAllPoints()
+C.frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+setWindowRect(C.frame, 16, 116, 540, 640)
+hover(UI.createButton, true)
+check("界面：新建区域加号悬停显示单行「新建区域」提示",
+  TOOLTIP.shown and #TOOLTIP.lines == 1 and TOOLTIP.lines[1] == "新建区域")
+hover(UI.createButton, false)
+check("界面：新建区域加号移出提示隐藏", TOOLTIP.shown == false)
+check("配置：无区域时左侧列表为空", #UI.areaRows == 0)
+check("界面：技能池入口使用原生列表行选中图集",
+  UI.homeButton.ftype == "Button" and UI.homeButton._rowBg.shown == true
+  and UI.homeButton._rowBg.atlas == "Options_List_Active")
+check("界面：技能池标题为与区域页一致的黄色普通标题",
+  UI.poolHeader:GetText() == "技能池"
+  and UI.poolHeader.color and UI.poolHeader.color[1] == 1
+  and UI.poolHeader.color[2] == 0.82 and UI.poolHeader.color[3] == 0)
+check("配置：首页展示当前职业全部 18 个预置技能", #UI.poolCells == 18, #UI.poolCells)
+local poolNames = {}
+for _, cell in ipairs(UI.poolCells) do
+  local skill = cell._dingTooltipSkill
+  local name = skill and (skill.name or skill.id) or ""
+  check("配置：技能池格子含图标、技能名称与悬停数据（" .. name .. "）",
+    name ~= "" and #cell.textures > 0 and cell._caption ~= nil
+    and cell._caption:GetText() == name and cell._caption.justifyH == "CENTER"
+    and cell._caption.lastPoint and cell._caption.lastPoint.relativeTo == cell.textures[1]
+    and cell._caption.lastPoint.relativePoint == "BOTTOM" and cell._caption.lastPoint.y == -1)
+  poolNames[name] = true
+end
+check("配置：技能池含闷棍等职业全部预置技能",
+  poolNames["闷棍"] == true and poolNames["鬼魅攻击"] == true
+  and poolNames["绞喉"] == true and poolNames["割裂"] == true
+  and poolNames["死亡印记"] == true)
+check("配置：技能池只读，没有点选编辑", UI.poolCells[1]:GetScript("OnClick") == nil)
+check("界面：技能池 5 列网格水平居中（左右各 15 留白），下面写当前职业说明",
+  UI.poolCells[1].size[2] == 58
+  and UI.poolCells[1].lastPoint.relativeTo == UI.poolGrids.general
+  and UI.poolCells[1].lastPoint.x == 0 and UI.poolCells[1].lastPoint.y == 0
+  and UI.poolCells[5].lastPoint.x == 4 * 46
+  and UI.poolGrids.general.lastPoint.x == 15
+  and UI.poolGrids.general.lastPoint.x + UI.poolCells[5].lastPoint.x + 38 == 252 - 15
+  and UI.poolCells[6].lastPoint.x == 0 and UI.poolCells[6].lastPoint.y == -58
+  and UI.poolDescription
+  and UI.poolDescription:GetText():find("当前职业：Rogue。悬停图标可查看适用区域与监控类型。", 1, true)
+  and UI.poolDescription:GetText():find("这里只用于展示；配置请选择左侧区域，再拖动图标到「显示」。", 1, true)
+  and UI.poolDescription.lastPoint and UI.poolDescription.lastPoint.y == -550
+  and UI.poolDescription.lastPoint.relativeTo == UI.rightContent
+  and UI.poolDescription.lastPoint.relativePoint == "TOPLEFT"
+  and UI.rightContent.size[2] == 584)
+check("界面：技能池标题下有原生渐变细分隔线（252 宽，贴着标题下方）",
+  UI.poolDivider and UI.poolDivider.texture == "Interface\\Common\\UI-TooltipDivider-Transparent"
+  and UI.poolDivider.size[1] == 252 and UI.poolDivider.size[2] == 13
+  and UI.poolDivider.point and UI.poolDivider.point.point == "TOPLEFT"
+  and UI.poolDivider.point.relativeTo == UI.poolHeader
+  and UI.poolDivider.point.relativePoint == "BOTTOMLEFT"
+  and UI.poolDivider.point.y == -5)
+
+-- 1a. 首页按通用 / 奇袭 / 战斗 / 敏锐四组展示：归属数据、原生可折叠标题、组内归属顺序与空组槽位。
+local EXPECTED_SKILL_GROUPS = {
+  general = { "slice_and_dice", "strike", "kidney_shot", "evasion", "sprint", "sap", "gouge", "blind", "cheap_shot", "poison" },
+  assassination = { "cold_blood", "poison_needle" },
+  combat = { "riposte" },
+  subtlety = { "garrote", "rupture", "ghostly_strike", "premeditation", "death_mark" },
+}
+local ROGUE_RULES = NS.GetClassRules("ROGUE")
+local ROGUE_GROUPS = ROGUE_RULES and ROGUE_RULES.skillGroups or {}
+check("规则：职业表统一收纳技能、分组与天赋，旧顶层技能池/分组变量已删除",
+  ROGUE_RULES ~= nil and ROGUE_RULES.skills ~= nil and ROGUE_RULES.skillGroups ~= nil
+  and ROGUE_RULES.talents ~= nil
+  and NS.skillPool == nil and NS.skillGroupOrder == nil and NS.skillGroupLabel == nil
+  and NS.typeOrder == nil and NS.modeOrder == nil
+  and NS.Mode ~= nil and NS.AreaType ~= nil and NS.areaTypes ~= nil)
+check("天赋：靴中剑数据归在 ROGUE.talents 下（树 1111、节点 105750、满级 5）",
+  ROGUE_RULES.talents.boot_knife.treeID == 1111
+  and ROGUE_RULES.talents.boot_knife.nodeID == 105750
+  and ROGUE_RULES.talents.boot_knife.maxRank == 5)
+check("分组：组顺序与标签为通用、奇袭、战斗、敏锐",
+  #ROGUE_GROUPS == 4
+  and ROGUE_GROUPS[1].id == "general" and ROGUE_GROUPS[1].label == "通用"
+  and ROGUE_GROUPS[2].id == "assassination" and ROGUE_GROUPS[2].label == "奇袭"
+  and ROGUE_GROUPS[3].id == "combat" and ROGUE_GROUPS[3].label == "战斗"
+  and ROGUE_GROUPS[4].id == "subtlety" and ROGUE_GROUPS[4].label == "敏锐")
+local groupMismatch, groupedTotal = {}, 0
+for groupId, expectedIds in pairs(EXPECTED_SKILL_GROUPS) do
+  local actual = {}
+  local actualCount = 0
+  for _, skill in ipairs(NS.Areas.Skills()) do
+    if skill.group == groupId then actual[skill.id] = true; actualCount = actualCount + 1; groupedTotal = groupedTotal + 1 end
+  end
+  for _, id in ipairs(expectedIds) do
+    if not actual[id] then groupMismatch[#groupMismatch + 1] = groupId .. " 缺少 " .. id end
+  end
+  if actualCount ~= #expectedIds then
+    groupMismatch[#groupMismatch + 1] = groupId .. " 数量 " .. tostring(actualCount) .. "/" .. #expectedIds
+  end
+end
+check("分组：18 个技能的归属与确认一致、每个技能只归一组", #groupMismatch == 0 and groupedTotal == 18,
+  table.concat(groupMismatch, ", "))
+local function skillsOfGroup(groupId)
+  local list = {}
+  for _, skill in ipairs(NS.Areas.Skills()) do
+    if skill.group == groupId then list[#list + 1] = skill end
+  end
+  table.sort(list, function(a, b)
+    if a.order ~= b.order then return (a.order or math.huge) < (b.order or math.huge) end
+    return tostring(a.id) < tostring(b.id)
+  end)
+  return list
+end
+local orderOk, orderMismatch = true, {}
+for _, group in ipairs(ROGUE_GROUPS) do
+  local expected = EXPECTED_SKILL_GROUPS[group.id]
+  local actual = skillsOfGroup(group.id)
+  for i, id in ipairs(expected or {}) do
+    local skill = actual[i]
+    if not skill or skill.id ~= id or skill.order ~= i then
+      orderOk = false
+      orderMismatch[#orderMismatch + 1] = group.id .. "[" .. i .. "]=" .. tostring(skill and skill.id) .. "/" .. id
+    end
+  end
+  if #actual ~= #(expected or {}) then orderOk = false end
+end
+check("归属顺序：每组 skill.order 从 1 递增，按确认的归属清单排列（通用切割第一）",
+  orderOk and #EXPECTED_SKILL_GROUPS.general == 10 and EXPECTED_SKILL_GROUPS.general[1] == "slice_and_dice",
+  table.concat(orderMismatch, ", "))
+local poolHeadersOk, poolLayoutOk, poolOrderOk = true, true, true
+local orderedCells = {}
+for gi, group in ipairs(ROGUE_GROUPS) do
+  local groupId = group.id
+  local header, grid = UI.poolHeaders[groupId], UI.poolGrids[groupId]
+  local skills = skillsOfGroup(groupId)
+  local rows = math.ceil(#skills / 5)
+  local expectedHeight = math.max(44, rows * 58)
+  if not header or not grid
+      or header.template ~= "ListHeaderThreeSliceTemplate" or header.headerText ~= group.label
+      or header.collapsed ~= false or header.Right.atlas ~= "Options_ListExpand_Right_Expanded"
+      or header.titleColors[false] == nil or header.titleColors[true] == nil
+      or header:GetScript("OnClick") == nil or not grid:IsShown() then
+    poolHeadersOk = false
+  end
+  if gi == 1 then
+    if header.lastPoint.relativeTo ~= UI.rightContent or header.lastPoint.point ~= "TOPLEFT"
+        or header.lastPoint.x ~= 0 or header.lastPoint.y ~= -46 then poolHeadersOk = false end
+  else
+    local prevId = ROGUE_GROUPS[gi - 1].id
+    if header.lastPoint.relativeTo ~= UI.poolGrids[prevId] or header.lastPoint.point ~= "TOPLEFT"
+        or header.lastPoint.relativePoint ~= "BOTTOMLEFT" or header.lastPoint.x ~= -15
+        or header.lastPoint.y ~= -18 then poolHeadersOk = false end
+  end
+  if grid.lastPoint.relativeTo ~= header or grid.lastPoint.point ~= "TOPLEFT"
+      or grid.lastPoint.relativePoint ~= "BOTTOMLEFT" or grid.lastPoint.x ~= 15 or grid.lastPoint.y ~= -15
+      or grid.size[1] ~= 237 or grid.size[2] ~= expectedHeight then poolLayoutOk = false end
+  for i, skill in ipairs(skills) do
+    local cell = poolCell(skill.id)
+    if not cell then
+      poolLayoutOk = false
+    else
+      orderedCells[#orderedCells + 1] = cell
+      local col, row = (i - 1) % 5, math.floor((i - 1) / 5)
+      if cell.parent ~= grid or cell.lastPoint.relativeTo ~= grid or cell.lastPoint.point ~= "TOPLEFT"
+          or cell.lastPoint.x ~= col * 46 or cell.lastPoint.y ~= -row * 58 then poolLayoutOk = false end
+    end
+  end
+end
+for i, cell in ipairs(UI.poolCells) do
+  if cell ~= orderedCells[i] then poolOrderOk = false end
+end
+check("首页分组：四组标题都是同一套原生可折叠标题栏、默认展开，组间顺排",
+  poolHeadersOk and #UI.poolCells == 18)
+check("首页分组：每组网格 5 列（左留白 15），高度按行数；格子按 Rules 的 order 归属顺序排列",
+  poolLayoutOk
+  and #skillsOfGroup("general") == 10 and #skillsOfGroup("assassination") == 2
+  and #skillsOfGroup("combat") == 1 and #skillsOfGroup("subtlety") == 5
+  and poolCell("slice_and_dice") ~= nil and next(UI.poolEmptySlots) == nil)
+check("首页分组：18 个图标按 通用→奇袭→战斗→敏锐 的组顺序排列",
+  poolOrderOk and #orderedCells == 18 and #UI.poolCells == 18)
+
+-- 折叠：点击标题只收起该组图标，组间锚点和滚动内容高度随展开/收起变化；状态只记在本次会话。
+click(UI.poolHeaders.assassination)
+check("折叠：点击奇袭标题收起该组，箭头/网格/状态同步，不改变技能归属",
+  C.poolCollapsed.assassination == true and NS.GetCharacterDB().poolCollapsed == nil
+  and UI.poolHeaders.assassination.collapsed == true
+  and UI.poolHeaders.assassination.Right.atlas == "Options_ListExpand_Right"
+  and UI.poolGrids.assassination:IsShown() == false
+  and #UI.poolCells == 16 and poolCell("cold_blood") == nil and poolCell("poison_needle") == nil
+  and NS.GetSkill("cold_blood").group == "assassination")
+check("折叠：收起后下一个标题紧接前一个标题下方，说明与内容高度随之上移",
+  UI.poolHeaders.combat.lastPoint.relativeTo == UI.poolHeaders.assassination
+  and UI.poolHeaders.combat.lastPoint.relativePoint == "BOTTOMLEFT"
+  and UI.poolHeaders.combat.lastPoint.x == 0 and UI.poolHeaders.combat.lastPoint.y == -16
+  and UI.poolHeaders.subtlety.lastPoint.relativeTo == UI.poolGrids.combat
+  and UI.poolDescription.lastPoint.y == -475
+  and UI.rightContent.size[2] == 509)
+C.Refresh()
+check("折叠：本次会话内刷新后奇袭仍保持收起，标题仍是原生折叠箭头",
+  C.poolCollapsed.assassination == true and UI.poolHeaders.assassination.collapsed == true
+  and UI.poolHeaders.assassination.Right.atlas == "Options_ListExpand_Right"
+  and UI.poolGrids.assassination:IsShown() == false and #UI.poolCells == 16)
+click(UI.poolHeaders.assassination)
+check("折叠：再次点击展开奇袭，恢复 18 个图标与原布局",
+  C.poolCollapsed.assassination == nil and UI.poolHeaders.assassination.collapsed == false
+  and UI.poolHeaders.assassination.Right.atlas == "Options_ListExpand_Right_Expanded"
+  and UI.poolGrids.assassination:IsShown() == true and #UI.poolCells == 18
+  and UI.poolDescription.lastPoint.y == -550 and UI.rightContent.size[2] == 584)
+click(UI.poolHeaders.general)
+check("折叠：收起第一组通用后，奇袭标题紧接通用标题下方（16 间距）且通用图标隐藏",
+  C.poolCollapsed.general == true and UI.poolHeaders.general.collapsed == true
+  and UI.poolGrids.general:IsShown() == false and #UI.poolCells == 8
+  and UI.poolHeaders.assassination.lastPoint.relativeTo == UI.poolHeaders.general
+  and UI.poolHeaders.assassination.lastPoint.relativePoint == "BOTTOMLEFT"
+  and UI.poolHeaders.assassination.lastPoint.x == 0
+  and UI.poolHeaders.assassination.lastPoint.y == -16)
+click(UI.poolHeaders.general)
+check("折叠：再次点击展开通用，四组全部展开且布局恢复",
+  C.poolCollapsed.general == nil and UI.poolHeaders.general.collapsed == false
+  and UI.poolGrids.general:IsShown() == true and #UI.poolCells == 18
+  and UI.poolDescription.lastPoint.y == -550 and UI.rightContent.size[2] == 584)
+
+-- 空组：临时把还击从战斗组拿走，验证没有技能时仍显示战斗标题栏、展开为空槽位。
+local riposteSkill = NS.GetSkill("riposte")
+riposteSkill.group = "general"
+C.Refresh()
+local emptyCombat = UI.poolEmptySlots.combat
+check("空组：战斗组没有技能时仍显示标题栏，展开时放一枚原生 cdm-empty 空槽位",
+  UI.poolHeaders.combat.headerText == "战斗" and UI.poolHeaders.combat.collapsed == false
+  and UI.poolGrids.combat:IsShown() == true and UI.poolGrids.combat.size[2] == 44
+  and emptyCombat ~= nil and emptyCombat._empty == true and emptyCombat.parent == UI.poolGrids.combat
+  and emptyCombat._icon.atlas == "cdm-empty"
+  and emptyCombat._highlight.texture == "Interface\\Buttons\\ButtonHilight-Square"
+  and emptyCombat.size[1] == 38 and emptyCombat.size[2] == 38
+  and emptyCombat.lastPoint.point == "TOPLEFT" and emptyCombat.lastPoint.x == 0 and emptyCombat.lastPoint.y == -2
+  and emptyCombat.mouseEnabled == true
+  and type(emptyCombat.scripts.OnEnter) == "function" and type(emptyCombat.scripts.OnLeave) == "function"
+  and emptyCombat.scripts.OnClick == nil and emptyCombat.scripts.OnMouseUp == nil
+  and emptyCombat.scripts.OnDragStart == nil
+  and #UI.poolCells == 18 and poolCell("riposte") ~= nil and countKeys(UI.poolEmptySlots) == 1)
+click(UI.poolHeaders.combat)
+check("空组：空组也可收起，收起时箭头切换、网格与空槽位隐藏",
+  C.poolCollapsed.combat == true and UI.poolHeaders.combat.collapsed == true
+  and UI.poolHeaders.combat.Right.atlas == "Options_ListExpand_Right"
+  and UI.poolGrids.combat:IsShown() == false and UI.poolEmptySlots.combat == nil)
+click(UI.poolHeaders.combat)
+check("空组：再次展开恢复空槽位",
+  C.poolCollapsed.combat == nil and UI.poolHeaders.combat.collapsed == false
+  and UI.poolGrids.combat:IsShown() == true and UI.poolEmptySlots.combat ~= nil
+  and UI.poolEmptySlots.combat._empty == true and UI.poolEmptySlots.combat._icon.atlas == "cdm-empty")
+riposteSkill.group = "combat"
+C.Refresh()
+check("空组：还击恢复战斗组后重新显示图标、空槽位消失",
+  poolCell("riposte") ~= nil and UI.poolEmptySlots.combat == nil and #UI.poolCells == 18
+  and UI.poolDescription.lastPoint.y == -550 and UI.rightContent.size[2] == 584)
+
+local ghostCell = poolCell("ghostly_strike")
+local sapCell = poolCell("sap")
+check("界面：技能格使用原生图标高亮，不再套自绘卡片底",
+  ghostCell._highlight and ghostCell._highlight.texture == "Interface\\Buttons\\ButtonHilight-Square"
+  and ghostCell._highlight.blendMode == "ADD" and ghostCell._highlight.shown == false)
+hover(ghostCell, true)
+local ghostTip = table.concat(TOOLTIP.lines, "\n")
+local expectedGhostTip = expectedPoolLines("ghostly_strike")
+check("配置：技能池 Tooltip 逐 mode 显示完整条件句（CDM 句局部黄字）",
+  TOOLTIP.shown and textLinesEqual(TOOLTIP.lines, expectedGhostTip)
+  and TOOLTIP.lineObjects[2].fontObject == nil and TOOLTIP.lineObjects[3].fontObject == nil
+  and TOOLTIP.lineObjects[4].fontObject == nil and TOOLTIP.lineObjects[5].fontObject == nil
+  and TOOLTIP.colors and TOOLTIP.colors[1][1] == 1 and TOOLTIP.colors[1][2] == 0.82
+  and TOOLTIP.colors[2][1] > 0.9 and TOOLTIP.colors[2][2] > 0.9 and TOOLTIP.colors[2][3] > 0.9
+  and TOOLTIP.colors[3][1] > 0.9 and TOOLTIP.colors[3][2] > 0.9 and TOOLTIP.colors[3][3] > 0.9
+  and TOOLTIP.colors[4][1] == 1 and TOOLTIP.colors[4][2] == 1 and TOOLTIP.colors[4][3] == 1
+  and TOOLTIP.colors[5][1] == 1 and TOOLTIP.colors[5][2] == 1 and TOOLTIP.colors[5][3] == 1
+  and ghostTip:find(EXPECTED_GOLD .. "需要在暴雪CDM配置绞喉监控才生效" .. EXPECTED_RESET, 1, true)
+  and not ghostTip:find("额外判断", 1, true)
+  and not ghostTip:find("就绪 | 冷却", 1, true)
+  and not ghostTip:find("显示你配置的技能状态", 1, true)
+  and not ghostTip:find("技能可用时显示", 1, true)
+  and not ghostTip:find("职业支持", 1, true)
+  and not ghostTip:find("伤害", 1, true) and not ghostTip:find("冷却时间", 1, true),
+  textLinesDiff(TOOLTIP.lines, expectedGhostTip))
+check("界面：悬停时显示原生图标高亮", ghostCell._highlight.shown == true)
+hover(ghostCell, false)
+check("配置：移出技能后提示隐藏", TOOLTIP.shown == false)
+check("界面：移出后原生高亮消失", ghostCell._highlight.shown == false)
+local poolTipChecked = 0
+for _, skill in ipairs(NS.Areas.Skills()) do
+  local cell = poolCell(skill.id)
+  hover(cell, true)
+  local expected = expectedPoolLines(skill.id)
+  check("配置：技能池完整文案：" .. expected[1],
+    textLinesEqual(TOOLTIP.lines, expected), textLinesDiff(TOOLTIP.lines, expected))
+  hover(cell, false)
+  poolTipChecked = poolTipChecked + 1
+end
+check("配置：技能池完整文案覆盖 18 个技能", poolTipChecked == 18, tostring(poolTipChecked))
+local missingModeCopy = {}
+for _, skill in ipairs(NS.Areas.Skills()) do
+  for _, support in ipairs(NS.Areas.SkillSupport(skill)) do
+    for _, mode in ipairs(support.modes) do
+      local data = skill.modes and skill.modes[mode]
+      if type(data) ~= "table" or type(data.description) ~= "string" or data.description == "" then
+        missingModeCopy[#missingModeCopy + 1] = skill.id .. "/" .. mode
+      end
+    end
+  end
+end
+check("加载：每个受支持 mode 都配置了非空完整文案", #missingModeCopy == 0,
+  table.concat(missingModeCopy, ", "))
+local sapSkill = NS.GetSkill("sap")
+local sapOriginalDescription = sapSkill.modes.selfbuff.description
+sapSkill.modes.selfbuff.description = "敌人身上有你的闷棍光环时显示。"
+hover(sapCell, true)
+check("配置：技能池 Tooltip 随 mode 的 description 更新",
+  textLinesEqual(TOOLTIP.lines, {
+    "闷棍", "支持区域：追踪", "支持监控：",
+    "    追踪：敌人身上有你的闷棍光环时显示。",
+  }), textLinesDiff(TOOLTIP.lines, {
+    "闷棍", "支持区域：追踪", "支持监控：",
+    "    追踪：敌人身上有你的闷棍光环时显示。",
+  }))
+hover(sapCell, false)
+sapSkill.modes.selfbuff.description = sapOriginalDescription
+
+local poolDynamic = {}
+for _, item in ipairs(UI.rightContent._dynamic or {}) do
+  if type(item.GetText) == "function" then poolDynamic[#poolDynamic + 1] = item:GetText() end
+end
+local poolCopy = table.concat(poolDynamic, "\n")
+check("界面：首页说明现在位于右栏内容底部（在图标之后），文案已更新为「适用区域与监控类型」",
+  poolCopy:find("技能池", 1, true)
+  and poolCopy:find("当前职业：Rogue。悬停图标可查看适用区域与监控类型。", 1, true)
+  and poolCopy:find("这里只用于展示；配置请选择左侧区域，再拖动图标到「显示」。", 1, true)
+  and not poolCopy:find("监控方式与适用区域", 1, true)
+  and not poolCopy:find("添加技能", 1, true))
+check("文案：底部说明区为不随技能池变化的静态总概念",
+  UI.noteText:GetText() == FOOTER_CONCEPT)
+
+SlashCmdList["DING"]("")
+check("配置：已打开时再次 /ding 不重建窗口", C.frame:IsShown() and #UI.poolCells == 18)
+
+-- 1b. 设置页和快捷键。
+check("设置页：加载时只注册一个 Ding 插件分类",
+  C._settingsRegistered == true and #SETTINGS_CATEGORIES == 1
+  and C.settingsCategory.name == "Ding" and C.settingsCategory.frame == C.settingsPage)
+check("设置页：进入 AddOns 列表", #SETTINGS_ADDON_CATEGORIES == 1
+  and SETTINGS_ADDON_CATEGORIES[1] == C.settingsCategory and C.settingsCategory.categorySet == 2)
+C.InitConfigSettings()
+check("设置页：重复初始化不注册第二份 Ding",
+  #SETTINGS_CATEGORIES == 1 and #SETTINGS_ADDON_CATEGORIES == 1)
+check("设置页：显示插件简介、区域类型、监控类型、入口和快捷键提示",
+  C.settingsIntro:GetText():find("Ding 是战斗提醒插件", 1, true)
+  and not C.settingsIntro:GetText():find("盗贼", 1, true)
+  and C.settingsIntro:GetText():find("战斗状态、目标、施法资源和技能状态", 1, true)
+  and C.settingsTypeTitle:GetText() == "区域类型"
+  and C.settingsTypeText:GetText():find("技能区域：按你设置的优先级显示技能图标（就绪、冷却、缺失）。", 1, true)
+  and C.settingsTypeText:GetText():find("追踪区域：显示自身或目标追踪的特殊光环。", 1, true)
+  and C.settingsTypeText:GetText():find("目标区域：显示你施加给当前目标的减益。", 1, true)
+  and C.settingsModeTitle:GetText() == "监控类型"
+  and C.settingsModeText:GetText():find("就绪：技能可以使用时显示。", 1, true)
+  and C.settingsModeText:GetText():find("冷却：技能正在冷却时显示。", 1, true)
+  and C.settingsModeText:GetText():find("缺失：需要维持的光环或状态缺失时显示。", 1, true)
+  and C.settingsModeText:GetText():find("追踪：自身或目标追踪的特殊光环存在时显示。", 1, true)
+  and C.settingsModeText:GetText():find("目标：你施加给当前目标的减益存在时显示。", 1, true)
+  and C.settingsSkillText:GetText():find("新建、改名或删除区域", 1, true)
+  and C.settingsSkillText:GetText():find("/ding", 1, true)
+  and C.settingsOpenButton:GetText() == "打开 Ding 配置"
+  and C.settingsEditTitle:GetText() == "位置与图标样式"
+  and C.settingsEditText:GetText():find("编辑模式", 1, true)
+  and C.settingsEditButton:GetText() == "进入编辑模式"
+  and C.settingsHint:GetText():find("显示/隐藏配置窗口", 1, true)
+  and C.settingsPage:GetHeight() == 600)
+
+SettingsPanel.shown = true
+HIDE_UI_PANEL_CALLS = {}
+C.Close()
+click(C.settingsOpenButton)
+check("设置页：打开配置按钮先收起设置窗口再打开配置窗口",
+  #HIDE_UI_PANEL_CALLS == 1 and SettingsPanel.shown == false
+  and C.frame:IsShown() and C.view == "pool")
+C.Close()
+SettingsPanel.shown = true
+SHOW_UI_PANEL_CALLS = {}
+click(C.settingsEditButton)
+check("设置页：进入编辑模式按钮收起设置窗口并走原生入口",
+  SettingsPanel.shown == false and #SHOW_UI_PANEL_CALLS == 1
+  and SHOW_UI_PANEL_CALLS[1] == EditModeManagerFrame and not C.frame:IsShown())
+SettingsPanel.shown = true
+check("快捷键：声明原生绑定显示名和 DING 分类",
+  BINDING_HEADER_DING == "Ding" and BINDING_NAME_DING_OPEN_CONFIG == "显示/隐藏配置窗口"
+  and type(Ding_OpenConfigFromBinding) == "function")
+C.Close()
+Ding_OpenConfigFromBinding()
+check("快捷键：隐藏时绑定打开配置窗口", C.frame:IsShown() and C.view == "pool")
+Ding_OpenConfigFromBinding()
+check("快捷键：显示时再次绑定关闭配置窗口", not C.frame:IsShown())
+Ding_OpenConfigFromBinding()
+check("快捷键：关闭后可再次显示", C.frame:IsShown())
+
+-- 2. 新建区域（空名、切类型保留名称、成功、重名、取消）。
+click(UI.createButton)
+check("配置：新建区域打开窗口内对话框", C.dialog and C.dialog.kind == "create" and UI.modal:IsShown())
+check("界面：弹层是普通内容面板 + 子级 DialogBorderTemplate 边框（不再让边框模板 SetAllPoints 撑满主窗），标题在内容区居中",
+  UI.modalPanel.template ~= "DialogBorderTemplate"
+  and UI.modalBorder and UI.modalBorder.template == "DialogBorderTemplate"
+  and UI.modalBorder.parent == UI.modalPanel
+  and UI.modalTitle and UI.modalTitle:GetText() == "新建区域"
+  and UI.modalTitle.lastPoint and UI.modalTitle.lastPoint.point == "TOP"
+  and UI.modalTitle.lastPoint.relativeTo == UI.modalPanel
+  and UI.modalTitle.lastPoint.relativePoint == "TOP"
+  and UI.modalTitle.lastPoint.x == 0 and UI.modalTitle.lastPoint.y == -20
+  and UI.modalTitle.justifyH == "CENTER")
+check("界面：弹窗内容面板铺一层 alpha=1 的深色底纹，按 DialogBorderTemplate.Bg 的内侧锚点四边各缩 7px",
+  UI.modalBackground and UI.modalBackground == UI.modalPanel.textures[1]
+  and UI.modalBackground.allPoints ~= true
+  and UI.modalBackground.layer == "BACKGROUND"
+  and UI.modalBackground.colorTexture and UI.modalBackground.colorTexture[4] == 1
+  and UI.modalBackground.points and #UI.modalBackground.points == 2
+  and UI.modalBackground.points[1].point == "TOPLEFT"
+  and UI.modalBackground.points[1].relativeTo == UI.modalPanel
+  and UI.modalBackground.points[1].relativePoint == "TOPLEFT"
+  and UI.modalBackground.points[1].x == 7 and UI.modalBackground.points[1].y == -7
+  and UI.modalBackground.points[2].point == "BOTTOMRIGHT"
+  and UI.modalBackground.points[2].relativeTo == UI.modalPanel
+  and UI.modalBackground.points[2].relativePoint == "BOTTOMRIGHT"
+  and UI.modalBackground.points[2].x == -7 and UI.modalBackground.points[2].y == 7)
+check("界面：新建区域弹窗缩小到 360×270（原 440×306）",
+  UI.modalPanel.size[1] == 360 and UI.modalPanel.size[2] == 270)
+check("界面：新建区域底部按钮 130×22 居中、左保存右取消",
+  UI.modalConfirm:GetText() == "保存" and UI.modalCancel:GetText() == "取消"
+  and UI.modalConfirm.size[1] == 130 and UI.modalConfirm.size[2] == 22
+  and UI.modalCancel.size[1] == 130 and UI.modalCancel.size[2] == 22
+  and UI.modalConfirm.lastPoint.point == "BOTTOMRIGHT"
+  and UI.modalConfirm.lastPoint.relativeTo == UI.modalPanel
+  and UI.modalConfirm.lastPoint.relativePoint == "BOTTOM"
+  and UI.modalConfirm.lastPoint.x == -5 and UI.modalConfirm.lastPoint.y == 18
+  and UI.modalCancel.lastPoint.point == "BOTTOMLEFT"
+  and UI.modalCancel.lastPoint.relativeTo == UI.modalPanel
+  and UI.modalCancel.lastPoint.relativePoint == "BOTTOM"
+  and UI.modalCancel.lastPoint.x == 5 and UI.modalCancel.lastPoint.y == 18)
+check("界面：新建区域类型按 CDM 的 LayoutDropdown 写法：SetupMenu + CreateRadio，菜单锚在按钮上方",
+  UI.areaTypeDropdown and UI.areaTypeDropdown.ftype == "DropdownButton"
+  and UI.areaTypeDropdown.template == "WowStyle1DropdownTemplate"
+  and UI.areaTypeDropdown.size[1] == 320 and UI.areaTypeDropdown.size[2] == 30
+  and type(UI.areaTypeDropdown._menuGenerator) == "function"
+  and UI.areaTypeDropdown.menuAnchor
+  and UI.areaTypeDropdown.menuAnchor.point == "BOTTOMLEFT"
+  and UI.areaTypeDropdown.menuAnchor.relativeTo == UI.areaTypeDropdown
+  and UI.areaTypeDropdown.menuAnchor.relativePoint == "TOPLEFT")
+local typeOptions = areaTypeDropdownOptions()
+check("界面：区域类型下拉的 radio 菜单有技能/追踪/目标三项，默认选中技能区域",
+  #typeOptions == 3 and typeOptions[1].text == "技能区域"
+  and typeOptions[2].text == "追踪区域" and typeOptions[3].text == "目标区域"
+  and typeOptions[1].isSelected(typeOptions[1].value) == true
+  and typeOptions[2].isSelected(typeOptions[2].value) == false
+  and typeOptions[3].isSelected(typeOptions[3].value) == false)
+click(UI.modalConfirm)
+check("配置：空名称提交后仍留在对话框并显示错误",
+  C.dialog and C.dialog.kind == "create" and hasText(UI.modalPanel, "区域名称不能为空"))
+UI.modalNameBox:SetText("追踪")
+chooseAreaType("track")
+check("配置：下拉切换类型时保留已填名称，并更新下拉显示文字",
+  UI.modalNameBox:GetText() == "追踪" and C.dialog.areaType == "track"
+  and UI.areaTypeDropdown:GetText() == "追踪区域")
+click(UI.modalConfirm)
+local trackArea = NS.Areas.Find("area_1")
+check("配置：创建追踪区域并自动选中它",
+  trackArea and trackArea.type == "track" and trackArea.name == "追踪"
+  and C.view == "area" and C.selectedAreaId == "area_1")
+check("界面：成功创建关闭弹窗后也清空弹窗临时控件引用",
+  C.dialog == nil and not UI.modal:IsShown()
+  and UI.modalTitle == nil and UI.modalNameBox == nil and UI.modalConfirm == nil
+  and UI.modalCancel == nil and UI.areaTypeDropdown == nil)
+check("界面：区域页标题为黄色「名称（类型区域）」",
+  UI.areaTitle:GetText() == "追踪（追踪区域）"
+  and UI.areaTitle.color and UI.areaTitle.color[1] == 1 and UI.areaTitle.color[2] == 0.82)
+check("配置：新区域显示区为空、不显示区列出该类型全部可用方式",
+  #UI.shownTiles == 0 and #UI.hiddenTiles == #NS.Areas.EligibleOptions("track")
+  and #NS.Areas.Find("area_1").skills == 0)
+local proxy1 = E.GetProxy("area_1")
+check("配置：新建区域立即注册编辑模式代理",
+  proxy1 and LIB.frameSelections[proxy1] and #(LIB.frameSettings[proxy1] or {}) == 4
+  and LIB.frameDefaults[proxy1].label == "Ding: 追踪")
+check("界面：左侧区域行不再显示类型列", areaRow("area_1")._type == nil
+  and areaRow("area_1")._name:GetText() == "追踪")
+
+click(UI.createButton)
+UI.modalNameBox:SetText("追踪")
+click(UI.modalConfirm)
+check("配置：重名创建被拒绝并显示原因",
+  #NS.Areas.List() == 1 and C.dialog and hasText(UI.modalPanel, "已经有同名区域"))
+click(UI.modalCancel)
+check("配置：取消创建不留下对话框", C.dialog == nil and not UI.modal:IsShown())
+check("界面：取消关闭弹窗后也清空弹窗临时控件引用",
+  UI.modalTitle == nil and UI.modalNameBox == nil and UI.modalConfirm == nil
+  and UI.modalCancel == nil and UI.areaTypeDropdown == nil)
+
+click(UI.createButton)
+UI.modalNameBox:SetText("爆发")
+chooseAreaType("skill")
+click(UI.modalConfirm)
+local skillArea = NS.Areas.Find("area_2")
+check("配置：创建技能区域成功，id 递增", skillArea and skillArea.type == "skill"
+  and skillArea.name == "爆发" and #NS.Areas.List() == 2)
+click(UI.createButton)
+UI.modalNameBox:SetText("目标区")
+chooseAreaType("target")
+click(UI.modalConfirm)
+local targetArea = NS.Areas.Find("area_3")
+check("配置：创建目标区域成功", targetArea and targetArea.type == "target" and #NS.Areas.List() == 3)
+
+-- 3. 区域页：两段图标池、5 列、tooltip、拖放添加/排序/移除/取消。
+click(areaRow("area_2"))
+check("配置：点击左侧区域切到技能区域页", C.view == "area" and C.selectedAreaId == "area_2")
+check("界面：显示区为空时放一个 CDM 同款空槽位（cdm-empty，38×38），不再显示说明文字",
+  #UI.shownTiles == 0 and UI.displayEmptySlot ~= nil and UI.displayEmptySlot._empty == true
+  and UI.displayEmptySlot._icon.atlas == "cdm-empty"
+  and UI.displayEmptySlot.size[1] == 38 and UI.displayEmptySlot.size[2] == 38
+  and UI.displayEmptySlot.lastPoint and UI.displayEmptySlot.lastPoint.point == "TOPLEFT"
+  and UI.displayEmptySlot.lastPoint.y == -2
+  and UI.displayEmptySlot.mouseEnabled == true
+  and type(UI.displayEmptySlot.scripts.OnEnter) == "function"
+  and type(UI.displayEmptySlot.scripts.OnLeave) == "function"
+  and UI.displayEmptySlot.scripts.OnClick == nil and UI.displayEmptySlot.scripts.OnMouseUp == nil
+  and UI.displayEmptySlot.scripts.OnDragStart == nil)
+local emptySlot = UI.displayEmptySlot
+hover(emptySlot, true)
+check("界面：空槽位鼠标经过显示原生高亮描边",
+  emptySlot._highlight ~= nil and emptySlot._highlight.shown == true
+  and emptySlot._highlight.texture == "Interface\\Buttons\\ButtonHilight-Square"
+  and emptySlot._highlight.blendMode == "ADD"
+  and emptySlot._highlight.layer == "HIGHLIGHT"
+  and emptySlot._highlight.allPoints == true and emptySlot._highlight.alpha == nil)
+hover(emptySlot, false)
+check("界面：空槽位鼠标移出后高亮消失", emptySlot._highlight.shown == false)
+check("界面：不显示区有可用技能时没有空槽位", #UI.hiddenTiles > 0 and UI.hiddenEmptySlot == nil)
+check("说明：技能区域页的类型说明 + 拖动提示已移到右栏内容底部",
+  UI.areaDescription
+  and UI.areaDescription:GetText():find("显示区从左到右就是优先级", 1, true)
+  and UI.areaDescription:GetText():find("拖动图标可在「显示／不显示」间移动", 1, true)
+  and UI.areaDescription.lastPoint and UI.areaDescription.lastPoint.relativeTo == UI.rightContent
+  and UI.areaDescription.lastPoint.y < -100)
+check("说明：底部说明区不再随区域页变化，仍是同一总概念",
+  UI.noteText:GetText() == FOOTER_CONCEPT)
+local areaTopCopy = {}
+for _, item in ipairs(UI.rightContent._dynamic or {}) do
+  if type(item.GetText) == "function" then areaTopCopy[#areaTopCopy + 1] = item:GetText() end
+end
+areaTopCopy = table.concat(areaTopCopy, "\n")
+check("说明：区域页滚动内容包含标题与底部说明",
+  areaTopCopy:find("爆发（技能区域）", 1, true)
+  and areaTopCopy:find("显示区从左到右就是优先级", 1, true)
+  and areaTopCopy:find("拖动图标可在「显示／不显示」间移动", 1, true))
+check("界面：区域页没有顶部重命名/删除大按钮", UI.renameButton == nil and UI.deleteButton == nil)
+check("界面：显示/不显示使用原生 ListHeaderThreeSliceTemplate 标题",
+  UI.displayHeader.template == "ListHeaderThreeSliceTemplate"
+  and UI.hiddenHeader.template == "ListHeaderThreeSliceTemplate"
+  and UI.displayHeader.ftype == "Button" and UI.hiddenHeader.ftype == "Button")
+check("界面：选中区域使用原生 Options_List_Active；齿轮和红删除按钮只随选中行显示",
+  UI.areaRows[2]._rowBg.atlas == "Options_List_Active" and UI.areaRows[2]._actionButton:IsShown() == true
+  and UI.areaRows[2]._deleteButton:IsShown() == true
+  and UI.areaRows[1]._actionButton:IsShown() == false
+  and UI.areaRows[1]._deleteButton:IsShown() == false
+  and UI.homeButton._rowBg.shown == false)
+check("界面：区域行高 26、步距 30，与新建按钮和技能池行统一",
+  UI.areaRows[1].size[2] == 26 and UI.areaRows[2].lastPoint.y == -30
+  and UI.areaRows[1].lastPoint.y == 0)
+local gearButton = UI.areaRows[2]._actionButton
+local deleteButton = UI.areaRows[2]._deleteButton
+check("界面：重命名按钮改用原生铅笔 Pencil-Icon atlas，16×16 在行右侧",
+  gearButton.size[1] == 16 and gearButton.size[2] == 16
+  and gearButton.textures[1].atlas == "Pencil-Icon"
+  and gearButton.lastPoint and gearButton.lastPoint.point == "RIGHT"
+  and gearButton.lastPoint.relativeTo == UI.areaRows[2]
+  and gearButton.lastPoint.x == 0 and gearButton.lastPoint.y == 0)
+check("界面：红色删除按钮与编辑模式同款贴图，16×16 钉在齿轮左侧 3px",
+  deleteButton.size[1] == 16 and deleteButton.size[2] == 16
+  and deleteButton.textures[1].texture == "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
+  and deleteButton.lastPoint and deleteButton.lastPoint.point == "RIGHT"
+  and deleteButton.lastPoint.relativeTo == gearButton
+  and deleteButton.lastPoint.relativePoint == "LEFT"
+  and deleteButton.lastPoint.x == -3 and deleteButton.lastPoint.y == 0)
+hover(gearButton, true)
+check("界面：齿轮悬停显示单行「重命名区域」提示",
+  TOOLTIP.shown and #TOOLTIP.lines == 1 and TOOLTIP.lines[1] == "重命名区域")
+hover(gearButton, false)
+check("界面：齿轮移出后 Tooltip 隐藏", TOOLTIP.shown == false)
+hover(deleteButton, true)
+check("界面：红色删除按钮悬停显示单行「删除区域」提示",
+  TOOLTIP.shown and #TOOLTIP.lines == 1 and TOOLTIP.lines[1] == "删除区域")
+click(deleteButton)
+check("界面：点击红色删除按钮打开现有删除确认，不直接删区域，并先收起提示",
+  C.dialog and C.dialog.kind == "delete" and UI.modal:IsShown()
+  and NS.Areas.Find("area_2") ~= nil and TOOLTIP.shown == false)
+click(UI.modalCancel)
+check("界面：取消删除确认后区域与选中不变",
+  C.dialog == nil and NS.Areas.Find("area_2") ~= nil and C.selectedAreaId == "area_2")
+hover(deleteButton, false)
+hover(UI.areaRows[1], true)
+check("界面：未选中区域悬浮使用原生 Options_List_Hover",
+  UI.areaRows[1]._rowBg.shown == true and UI.areaRows[1]._rowBg.atlas == "Options_List_Hover"
+  and UI.areaRows[1]._actionButton:IsShown() == false
+  and UI.areaRows[1]._deleteButton:IsShown() == false)
+hover(UI.areaRows[1], false)
+check("界面：移出后悬浮底消失", UI.areaRows[1]._rowBg.shown == false)
+
+check("界面：技能区域显示区为空，不显示区含全部可用技能方式",
+  #UI.shownTiles == 0 and #UI.hiddenTiles == #NS.Areas.EligibleOptions("skill")
+  and UI.hiddenTiles[1]._source == "hidden")
+check("界面：不显示区图标每行 5 个",
+  UI.hiddenTiles[5].lastPoint.x == 4 * 46
+  and UI.hiddenTiles[6].lastPoint.x == 0 and UI.hiddenTiles[6].lastPoint.y == -58)
+local hiddenGhostCooldown = modeTile(UI.hiddenTiles, "ghostly_strike", "cooldown")
+check("界面：图标下方有模式小字", hiddenGhostCooldown._caption:GetText() == "冷却")
+local skillAreaTipsChecked = checkAreaTooltipTexts("skill", UI.hiddenTiles)
+check("界面：技能区域图标完整 Tooltip 覆盖所有可用模式",
+  skillAreaTipsChecked == #NS.Areas.EligibleOptions("skill"),
+  tostring(skillAreaTipsChecked) .. "/" .. tostring(#NS.Areas.EligibleOptions("skill")))
+
+check("界面：两个分组标题为可点击原生标题并显示原生展开箭头",
+  UI.displayHeader.headerText == "显示" and UI.hiddenHeader.headerText == "不显示"
+  and UI.displayHeader.Right.atlas == "Options_ListExpand_Right_Expanded"
+  and UI.hiddenHeader.Right.atlas == "Options_ListExpand_Right_Expanded"
+  and UI.displayHeader.titleColors[false] ~= nil and UI.displayHeader.titleColors[true] ~= nil)
+local hiddenOptionsBeforeCollapse = #UI.hiddenTiles
+click(UI.displayHeader)
+check("折叠：点击显示标题收起该区，换原生折叠箭头并隐藏内容",
+  C.collapsed["area_2"] and C.collapsed["area_2"].show == true
+  and UI.displayHeader.collapsed == true
+  and UI.displayHeader.Right.atlas == "Options_ListExpand_Right"
+  and UI.displayGrid:IsShown() == false and #UI.shownTiles == 0
+  and UI.hiddenHeader.lastPoint.relativeTo == UI.displayHeader)
+click(UI.displayHeader)
+check("折叠：再次点击显示标题展开并恢复内容",
+  not C.collapsed["area_2"].show and UI.displayHeader.collapsed == false
+  and UI.displayHeader.Right.atlas == "Options_ListExpand_Right_Expanded"
+  and UI.displayGrid:IsShown() == true and #UI.hiddenTiles == hiddenOptionsBeforeCollapse)
+click(UI.hiddenHeader)
+check("折叠：点击不显示标题收起，箭头与图标区同步",
+  C.collapsed["area_2"].hidden == true and UI.hiddenHeader.collapsed == true
+  and UI.hiddenHeader.Right.atlas == "Options_ListExpand_Right"
+  and UI.hiddenGrid:IsShown() == false and #UI.hiddenTiles == 0)
+C.Refresh()
+check("折叠：状态只记在本次窗口会话内，刷新后仍保持折叠",
+  UI.hiddenHeader.collapsed == true and not UI.hiddenGrid:IsShown()
+  and #UI.hiddenTiles == 0 and #skillArea.skills == 0)
+click(UI.hiddenHeader)
+check("折叠：展开后恢复全部不显示图标，关联数据未变",
+  not C.collapsed["area_2"].hidden and UI.hiddenHeader.collapsed == false
+  and UI.hiddenHeader.Right.atlas == "Options_ListExpand_Right_Expanded"
+  and UI.hiddenGrid:IsShown() and #UI.hiddenTiles == hiddenOptionsBeforeCollapse
+  and #skillArea.skills == 0)
+
+-- CDM 式拖动状态机：拾取音效、原生抓取图标、源图标变灰、插入线、右键取消。
+local probeTile = modeTile(UI.hiddenTiles, "ghostly_strike", "ready")
+local pickupsBeforeProbe = #DRAGGED_ITEM.pickups
+startDrag(probeTile)
+assignGeometry()
+CURSOR_X, CURSOR_Y = 80, 491
+updateDrag()
+check("拖动：拾取音效、源图标变灰并取起原生拖动图标",
+  SOUNDS_PLAYED[#SOUNDS_PLAYED] == SOUNDKIT.UI_CURSOR_PICKUP_OBJECT
+  and probeTile._icon.desaturated == true
+  and #DRAGGED_ITEM.pickups == pickupsBeforeProbe + 1
+  and UI.dragMonitor:IsShown() and UI.dragMonitor.events.GLOBAL_MOUSE_UP == true)
+check("拖动：光标在显示标题上时显示原生 CDM-vertical 插入标记",
+  UI.dragMarker:IsShown() and UI.dragMarker._texture.atlas == "CDM-vertical"
+  and C.drag.hover and C.drag.hover.kind == "shownAppend")
+mouseUp("RightButton")
+advance(0)
+check("拖动：右键取消恢复原样、隐藏标记并卸载临时监听",
+  C.drag == nil and probeTile._icon.desaturated == false
+  and not UI.dragMarker:IsShown() and not UI.dragMonitor:IsShown()
+  and UI.dragMonitor.events.GLOBAL_MOUSE_UP == nil
+  and #skillArea.skills == 0
+  and SOUNDS_PLAYED[#SOUNDS_PLAYED] == SOUNDKIT.UI_CURSOR_DROP_OBJECT)
+
+local firstPickups = #DRAGGED_ITEM.pickups
+dragTo(modeTile(UI.hiddenTiles, "strike", "ready"), UI.displayHeader)
+check("拖放：从不显示拖到显示区标题追加到显示区",
+  #skillArea.skills == 1 and skillArea.skills[1].skill == "strike"
+  and skillArea.skills[1].mode == "ready"
+  and #UI.shownTiles == 1 and UI.shownTiles[1]._caption:GetText() == "就绪"
+  and #UI.hiddenTiles == #NS.Areas.EligibleOptions("skill") - 1
+  and modeTile(UI.hiddenTiles, "strike", "ready") == nil)
+check("拖放：开始拖动时取起图标，结束时清理",
+  #DRAGGED_ITEM.pickups == firstPickups + 1 and DRAGGED_ITEM.clears > 0 and C.drag == nil
+  and not UI.dragMarker:IsShown() and not UI.dragMonitor:IsShown()
+  and UI.dragMonitor.events.GLOBAL_MOUSE_UP == nil
+  and SOUNDS_PLAYED[#SOUNDS_PLAYED] == SOUNDKIT.UI_CURSOR_DROP_OBJECT)
+
+local firstShown = UI.shownTiles[1]
+local riposteSource = modeTile(UI.hiddenTiles, "riposte", "ready")
+startDrag(riposteSource)
+assignGeometry()
+CURSOR_X = firstShown._rect.left + firstShown._rect.width * 0.8
+CURSOR_Y = firstShown._rect.bottom + firstShown._rect.height / 2
+updateDrag()
+check("拖动：光标在目标图标右半侧时选择后插并显示原生竖线",
+  C.drag.hover and C.drag.hover.kind == "shownTile" and C.drag.hover.index == 1
+  and C.drag.hover.after == true and UI.dragMarker:IsShown()
+  and UI.dragMarker.lastPoint.relativeTo == firstShown._icon
+  and UI.dragMarker.lastPoint.relativePoint == "RIGHT" and UI.dragMarker.lastPoint.x == 4)
+mouseUp("LeftButton")
+advance(0)
+check("拖放：拖到图标右半侧时插入到它后面",
+  #skillArea.skills == 2 and skillArea.skills[1].skill == "strike"
+  and skillArea.skills[2].skill == "riposte")
+check("拖放：界面显示的显示区顺序与数据一致",
+  UI.shownTiles[1]._skillId == "strike" and UI.shownTiles[2]._skillId == "riposte")
+
+local LEARN = { 1329283, 1329549, 14278, 14251, 14183, 14177 }
+for _, id in ipairs(LEARN) do LEARNED[id] = true end
+IN_COMBAT, CAN_ATTACK, TARGET_DEAD, CD_READY = true, true, false, true
+setUnit("target", "GUID-CONFIG", "CONFIG")
+NS.RefreshLearned()
+NS.RefreshDisplay()
+check("显示：关联顺序驱动实际显示的优先级",
+  table.concat(visibleSkills("area_2"), ",") == "strike,riposte",
+  table.concat(visibleSkills("area_2"), ","))
+
+UI.shownTiles[1]._left, UI.shownTiles[1]._right = 0, 46
+dragTo(UI.shownTiles[2], UI.shownTiles[1], 5)
+NS.RefreshDisplay()
+check("拖放：在显示区内拖到目标左侧可调整优先级",
+  skillArea.skills[1].skill == "riposte" and skillArea.skills[2].skill == "strike"
+  and table.concat(visibleSkills("area_2"), ",") == "riposte,strike"
+  and #((E.GetProxy("area_2").preview or {}).textures or {}) == 2,
+  table.concat(visibleSkills("area_2"), ","))
+
+local beforeCancel = copyValue(skillArea.skills)
+cancelDrag(UI.shownTiles[1])
+check("拖放：未落在目标上会恢复原样", C.drag == nil
+  and skillArea.skills[1].skill == beforeCancel[1].skill
+  and skillArea.skills[2].skill == beforeCancel[2].skill)
+
+dragTo(UI.shownTiles[1], UI.hiddenHeader)
+check("拖放：从显示区拖回不显示区即移除",
+  #skillArea.skills == 1 and skillArea.skills[1].skill == "strike"
+  and #UI.shownTiles == 1 and modeTile(UI.hiddenTiles, "riposte", "ready") ~= nil)
+
+-- 界面不再产生重复项；旧存档里的重复仍逐项存在并可移除。
+skillArea.skills[#skillArea.skills + 1] = { skill = "strike", mode = "ready" }
+C.Refresh()
+check("重复：界面不允许新增同键项，但旧重复项仍保留显示",
+  #UI.shownTiles == 2 and modeTile(UI.hiddenTiles, "strike", "ready") == nil)
+dragTo(UI.shownTiles[2], UI.hiddenHeader)
+check("重复：拖出一个旧重复项，另一个仍保留",
+  #skillArea.skills == 1 and skillArea.skills[1].skill == "strike")
+dragTo(UI.shownTiles[1], UI.hiddenHeader)
+check("拖放：显示区删空后预览为空",
+  #skillArea.skills == 0 and #UI.shownTiles == 0
+  and #((E.GetProxy("area_2").preview or {}).textures or {}) == 0)
+
+-- 原生 CDM 源码里左键单击图标也会进入拾取状态，再点一次才放下。
+local clickSource = modeTile(UI.hiddenTiles, "ghostly_strike", "ready")
+local clickMouseUp = clickSource:GetScript("OnMouseUp")
+assert(clickMouseUp, "左键单击拾取脚本缺失")
+clickMouseUp(clickSource, "LeftButton", true)
+assignGeometry()
+CURSOR_X, CURSOR_Y = 80, 491
+updateDrag()
+check("拖动：左键单击也能拾取并显示标题上的插入线",
+  C.drag ~= nil and C.drag.eatNextMouseUp == "LeftButton"
+  and UI.dragMarker:IsShown() and #skillArea.skills == 0)
+mouseUp("LeftButton")
+check("单击拾取：本次松开被原生状态机吃掉，不提前放下",
+  C.drag ~= nil and C.drag.eatNextMouseUp == nil and #skillArea.skills == 0)
+mouseUp("LeftButton")
+advance(0)
+check("单击拾取：再点显示区放下，加入并清理状态",
+  #skillArea.skills == 1 and skillArea.skills[1].skill == "ghostly_strike"
+  and #UI.shownTiles == 1 and C.drag == nil and not UI.dragMarker:IsShown())
+dragTo(UI.shownTiles[1], UI.hiddenHeader)
+check("单击拾取：拖出恢复显示区为空，后续用例继续", #skillArea.skills == 0 and #UI.shownTiles == 0)
+
+-- 4. track / target：两段拖放但不允许排序，最终顺序由客户端决定。
+click(areaRow("area_1"))
+check("说明：追踪区域页在右栏内容底部显示该类型的说明与拖动提示",
+  UI.areaDescription:GetText():find("只决定显示哪些自身或目标追踪的特殊光环", 1, true)
+  and UI.areaDescription:GetText():find("显示顺序由暴雪框架决定", 1, true)
+  and UI.noteText:GetText() == FOOTER_CONCEPT)
+check("track：不显示区只列当前类型可用的追踪光环",
+  #UI.hiddenTiles == #NS.Areas.EligibleOptions("track"))
+local badTrack = false
+for _, tile in ipairs(UI.hiddenTiles) do if tile._mode ~= "selfbuff" then badTrack = true end end
+check("track：不显示区不混入其他模式", not badTrack)
+local trackAreaTipsChecked = checkAreaTooltipTexts("track", UI.hiddenTiles)
+check("界面：追踪区域图标完整 Tooltip 覆盖所有可用模式",
+  trackAreaTipsChecked == #NS.Areas.EligibleOptions("track"),
+  tostring(trackAreaTipsChecked) .. "/" .. tostring(#NS.Areas.EligibleOptions("track")))
+local sapTile = modeTile(UI.hiddenTiles, "sap", "selfbuff")
+sapSkill.modes.selfbuff.description = "敌人身上有你的闷棍光环时显示。"
+hover(sapTile, true)
+check("track：区域图标 Tooltip 也用该技能的独立描述（和技能池同一份）",
+  textLinesEqual(TOOLTIP.lines, { "闷棍 · 追踪", "敌人身上有你的闷棍光环时显示。" }),
+  textLinesDiff(TOOLTIP.lines, { "闷棍 · 追踪", "敌人身上有你的闷棍光环时显示。" }))
+hover(sapTile, false)
+sapSkill.modes.selfbuff.description = sapOriginalDescription
+dragTo(sapTile, UI.displayHeader)
+advance(0)
+local trackFrame = containerFor("area_1")
+check("track：拖入后客户端候选立即包含对应光环",
+  trackFrame and trackFrame.group.opts.candidateFilters.includeSpellIDs[1324484] == true)
+dragTo(modeTile(UI.hiddenTiles, "gouge", "selfbuff"), UI.displayHeader)
+advance(0)
+local beforeTrackOrder = { "sap", "gouge" }
+check("track：显示区按加入顺序排列",
+  #trackArea.skills == 2 and trackArea.skills[1].skill == beforeTrackOrder[1]
+  and trackArea.skills[2].skill == beforeTrackOrder[2])
+UI.shownTiles[2]._left, UI.shownTiles[2]._right = 0, 46
+dragTo(UI.shownTiles[2], UI.shownTiles[1], 5)
+check("track：显示区内拖动不改变顺序", trackArea.skills[1].skill == "sap"
+  and trackArea.skills[2].skill == "gouge")
+dragTo(UI.shownTiles[1], UI.hiddenHeader)
+dragTo(UI.shownTiles[1], UI.hiddenHeader)
+advance(0)
+trackFrame = containerFor("area_1")
+check("track：删空后候选集合为空且不会变成显示全部",
+  trackFrame and type(trackFrame.group.opts.candidateFilters.includeSpellIDs) == "table"
+  and next(trackFrame.group.opts.candidateFilters.includeSpellIDs) == nil)
+
+click(areaRow("area_3"))
+check("说明：目标区域页在右栏内容底部显示该类型的说明与拖动提示",
+  UI.areaDescription:GetText():find("只决定显示哪些你施加给当前目标的减益", 1, true)
+  and UI.areaDescription:GetText():find("显示顺序由暴雪框架决定", 1, true)
+  and UI.noteText:GetText() == FOOTER_CONCEPT)
+check("target：不显示区只列目标光环", #UI.hiddenTiles == #NS.Areas.EligibleOptions("target"))
+local deathMarkTargetTile = modeTile(UI.hiddenTiles, "death_mark", "targetdebuff")
+check("target：死亡印记 targetdebuff 可配置", deathMarkTargetTile ~= nil)
+local targetAreaTipsChecked = checkAreaTooltipTexts("target", UI.hiddenTiles)
+check("界面：目标区域图标完整 Tooltip 覆盖所有可用模式",
+  targetAreaTipsChecked == #NS.Areas.EligibleOptions("target"),
+  tostring(targetAreaTipsChecked) .. "/" .. tostring(#NS.Areas.EligibleOptions("target")))
+local cheapTile = modeTile(UI.hiddenTiles, "cheap_shot", "targetdebuff")
+dragTo(cheapTile, UI.displayHeader)
+advance(0)
+local targetFrame = containerFor("area_3")
+check("target：拖入后候选包含偷袭光环",
+  targetFrame and targetFrame.group.opts.candidateFilters.includeSpellIDs[1833] == true)
+
+-- 5. 旧存档失效关联不被自动删除，tooltip 标为不可用，拖出可移除。
+click(areaRow("area_2"))
+skillArea.skills = { { skill = "strike", mode = "ready" }, { skill = "missing_skill", mode = "ready" } }
+C.Refresh()
+check("旧数据：失效关联仍在显示区，图标标为失效",
+  #UI.shownTiles == 2 and UI.shownTiles[2]._usable == false
+  and UI.shownTiles[2]._caption:GetText() == "失效")
+hover(UI.shownTiles[2], true)
+check("旧数据：失效关联 tooltip 说明当前区域不可用",
+  TOOLTIP.lines[1] == "未知技能 · 就绪"
+  and TOOLTIP.lines[2] == "这条关联在当前区域不可用。")
+hover(UI.shownTiles[2], false)
+dragTo(UI.shownTiles[2], UI.hiddenHeader)
+check("旧数据：失效关联可拖出移除", #skillArea.skills == 1 and skillArea.skills[1].skill == "strike")
+
+-- 6. 区域改名/删除：行内操作菜单，来源是区域行选中态。
+DingCharacterDB.areaLayout.test.area_2 = { maxCount = 3, align = "center" }
+DingCharacterDB.areaLayout["星"] = { area_2 = { hidden = true } }
+local beforeRenameProxy = E.GetProxy("area_2")
+local otherProxy = E.GetProxy("area_3")
+local oldArea1Proxy = E.GetProxy("area_1")
+click(areaRow("area_2"))
+local menusBeforeRename = #MENU_OPENED
+clickRename("area_2")
+check("齿轮：点击直接打开重命名窗口，不再弹二级菜单",
+  C.dialog and C.dialog.kind == "rename" and #MENU_OPENED == menusBeforeRename
+  and UI.modalNameBox:GetText() == "爆发")
+check("界面：重命名弹窗缩小到 360×210，按钮 130×22 居中左保存右取消",
+  UI.modalPanel.size[1] == 360 and UI.modalPanel.size[2] == 210
+  and UI.modalBorder and UI.modalBorder.template == "DialogBorderTemplate"
+  and UI.modalBorder.parent == UI.modalPanel and UI.modalTitle:GetText() == "重命名区域"
+  and UI.modalConfirm:GetText() == "保存" and UI.modalCancel:GetText() == "取消"
+  and UI.modalConfirm.size[1] == 130 and UI.modalConfirm.size[2] == 22
+  and UI.modalConfirm.lastPoint.point == "BOTTOMRIGHT"
+  and UI.modalConfirm.lastPoint.relativeTo == UI.modalPanel
+  and UI.modalConfirm.lastPoint.x == -5 and UI.modalConfirm.lastPoint.y == 18
+  and UI.modalCancel.lastPoint.point == "BOTTOMLEFT"
+  and UI.modalCancel.lastPoint.relativeTo == UI.modalPanel
+  and UI.modalCancel.lastPoint.x == 5 and UI.modalCancel.lastPoint.y == 18)
+UI.modalNameBox:SetText("新爆发")
+click(UI.modalConfirm)
+check("行菜单：改名只改显示名，id/类型/技能/布局数据保持不变",
+  skillArea.name == "新爆发" and skillArea.id == "area_2" and skillArea.type == "skill"
+  and skillArea.skills[1].skill == "strike"
+  and DingCharacterDB.areaLayout.test.area_2.maxCount == 3
+  and DingCharacterDB.areaLayout["星"].area_2.hidden == true)
+local renamedProxy = E.GetProxy("area_2")
+check("行菜单：改名立即重注册代理并更新显示名",
+  renamedProxy and renamedProxy ~= beforeRenameProxy
+  and LIB.frameSelections[renamedProxy] and LIB.frameDefaults[renamedProxy].label == "Ding: 新爆发"
+  and LIB.frameSelections[beforeRenameProxy] == nil and LIB.frameSettings[beforeRenameProxy] == nil
+  and LIB.frameDefaults[beforeRenameProxy] == nil and LIB.frameButtons[beforeRenameProxy] == nil)
+check("行菜单：改名不影响其他区域代理", E.GetProxy("area_3") == otherProxy and E.GetProxy("area_1") == oldArea1Proxy)
+check("行菜单：代理总数不因改名增长", countKeys(LIB.frameSelections) == #NS.Areas.List())
+check("界面：改名后左侧只显示区域名、无类型列",
+  areaRow("area_2")._name:GetText() == "新爆发" and areaRow("area_2")._type == nil)
+
+click(areaRow("area_1"))
+clickRename("area_1")
+UI.modalNameBox:SetText("目标区")
+click(UI.modalConfirm)
+check("行菜单：重名改名被拒绝并显示原因",
+  NS.Areas.Find("area_1").name == "追踪" and C.dialog and hasText(UI.modalPanel, "已经有同名区域"))
+click(UI.modalCancel)
+check("行菜单：取消改名不留下对话框", C.dialog == nil and not UI.modal:IsShown())
+
+-- 7. 高级选项里的区域勾选块跟随增删改名。
+local advContainer = CreateFrame("Frame", nil, EditModeManagerFrame)
+local fakeScrollChild = { AdvancedOptionsContainer = advContainer }
+local fakeScroll = CreateFrame("ScrollFrame", nil, EditModeManagerFrame)
+fakeScroll.GetScrollChild = function() return fakeScrollChild end
+EditModeManagerFrame.AccountSettings = { SettingsContainer = fakeScroll }
+EditModeManagerFrame.IsShown = function() return true end
+EditModeManagerFrame.Layout = function() end
+E.SyncPanel()
+check("面板：高级选项块按当前区域建立", E.panelChecks and #E.panelChecks == 3)
+click(UI.createButton)
+UI.modalNameBox:SetText("监控")
+chooseAreaType("skill")
+click(UI.modalConfirm)
+local extraArea = NS.Areas.Find("area_4")
+check("面板：新建后高级选项块立即多出对应行",
+  extraArea and E.panelChecks and #E.panelChecks == 4
+  and E.panelChecks[4].id == "area_4"
+  and E.panelChecks[4].frame.parent.Label:GetText() == "监控")
+click(areaRow("area_4"))
+clickRename("area_4")
+UI.modalNameBox:SetText("监控二")
+click(UI.modalConfirm)
+check("面板：改名后高级选项行文字立即更新", E.panelChecks[4].frame.parent.Label:GetText() == "监控二")
+clickDelete("area_4")
+click(UI.modalConfirm)
+check("面板：删除后高级选项块立即少一行", #E.panelChecks == 3 and E.panelChecks[4] == nil)
+
+-- 8. 删除：取消、确认、跨布局清理、代理注销、原生显示对象清理、选中回落。
+click(areaRow("area_3"))
+DingCharacterDB.areaLayout["星"].area_3 = { maxCount = 1 }
+advance(0)
+local deleteProxy = E.GetProxy("area_3")
+local deleteFrame = containerFor("area_3")
+clickDelete("area_3")
+check("删除按钮：点击直接打开删除确认并说明跨布局影响", C.dialog and C.dialog.kind == "delete"
+  and hasText(UI.modalPanel, "删除后无法撤销") and hasText(UI.modalPanel, "所有布局"))
+check("界面：删除弹窗缩小到 360×180，按钮 130×22 居中左删除右取消",
+  UI.modalPanel.size[1] == 360 and UI.modalPanel.size[2] == 180
+  and UI.modalBorder and UI.modalBorder.template == "DialogBorderTemplate"
+  and UI.modalBorder.parent == UI.modalPanel and UI.modalTitle:GetText() == "删除区域"
+  and UI.modalConfirm:GetText() == "删除" and UI.modalCancel:GetText() == "取消"
+  and UI.modalConfirm.size[1] == 130 and UI.modalConfirm.size[2] == 22
+  and UI.modalConfirm.lastPoint.point == "BOTTOMRIGHT"
+  and UI.modalConfirm.lastPoint.relativeTo == UI.modalPanel
+  and UI.modalConfirm.lastPoint.x == -5 and UI.modalConfirm.lastPoint.y == 18
+  and UI.modalCancel.lastPoint.point == "BOTTOMLEFT"
+  and UI.modalCancel.lastPoint.relativeTo == UI.modalPanel
+  and UI.modalCancel.lastPoint.x == 5 and UI.modalCancel.lastPoint.y == 18)
+click(UI.modalCancel)
+check("删除按钮：取消删除不改变区域与代理", NS.Areas.Find("area_3") ~= nil and E.GetProxy("area_3") == deleteProxy)
+clickDelete("area_3")
+click(UI.modalConfirm)
+check("删除按钮：确认删除后区域与所有布局记录消失",
+  NS.Areas.Find("area_3") == nil and DingCharacterDB.areaLayout.test.area_3 == nil
+  and DingCharacterDB.areaLayout["星"].area_3 == nil and #NS.Areas.List() == 2)
+check("删除：代理注册、配置、默认位置和按钮全部清理",
+  E.GetProxy("area_3") == nil and LIB.frameSelections[deleteProxy] == nil
+  and LIB.frameSettings[deleteProxy] == nil and LIB.frameDefaults[deleteProxy] == nil
+  and LIB.frameButtons[deleteProxy] == nil and _G["DingEdit_area_3"] == nil)
+check("删除：客户端容器名清理", deleteFrame ~= nil and _G["DingArea_area_3"] == nil
+  and containerFor("area_3") == nil)
+advance(0)
+local stillDisplayed = false
+for _, entry in ipairs(NS.lastAreas or {}) do if entry.area.id == "area_3" then stillDisplayed = true end end
+check("删除：刷新结果不再包含该区域", not stillDisplayed)
+check("删除：当前选中区域被删后选择相邻区域，标题同步",
+  C.view == "area" and C.selectedAreaId == "area_2" and UI.areaTitle:GetText() == "新爆发（技能区域）")
+
+-- 9. 编辑模式互斥与进入编辑模式的原生入口。
+C.Close()
+C.Open()
+check("配置：页面正常重开", C.frame:IsShown() and C.view == "pool")
+local openCountBefore = #NS.Areas.List()
+E.editing = true
+local createdWhileEditing, createErr = NS.Areas.Create("不允许", "skill")
+check("配置：编辑模式中拒绝区域结构与关联修改", not createdWhileEditing and createErr ~= nil
+  and #NS.Areas.List() == openCountBefore)
+local addedWhileEditing, addErr = NS.Areas.AddSkill("area_1", "sap", "selfbuff")
+check("配置：编辑模式中拒绝技能关联修改", not addedWhileEditing and addErr ~= nil)
+C.Close()
+local openedWhileEditing = C.Open()
+check("配置：编辑模式中不能打开配置窗口", openedWhileEditing == false and not C.frame:IsShown())
+E.editing = false
+C.Open()
+fireLibCallback("enter")
+check("配置：原生进入编辑模式回调会关闭窗口", not C.frame:IsShown())
+E.editing = false
+E.staged = {}
+E.dirty = false
+
+C.Open()
+SHOW_UI_PANEL_CALLS = {}
+local realCanEnter = EditModeManagerFrame.CanEnterEditMode
+EditModeManagerFrame.CanEnterEditMode = function() return false end
+click(UI.enterEditModeButton)
+check("配置：原生判断不可进入时不调用 ShowUIPanel，窗口保留",
+  #SHOW_UI_PANEL_CALLS == 0 and C.frame:IsShown())
+EditModeManagerFrame.CanEnterEditMode = realCanEnter
+click(UI.enterEditModeButton)
+check("配置：可以进入时经原生 ShowUIPanel 打开编辑模式",
+  #SHOW_UI_PANEL_CALLS == 1 and SHOW_UI_PANEL_CALLS[1] == EditModeManagerFrame and not C.frame:IsShown())
+
+C.Open()
+local realShowUIPanel = ShowUIPanel
+ShowUIPanel = function() error("mock native failure") end
+click(UI.enterEditModeButton)
+check("配置：原生入口报错时窗口保留", C.frame:IsShown())
+ShowUIPanel = realShowUIPanel
+C.Close()
+
+-- 10. 删除中间/末尾区域时选中回落，最终持久数据一致。
+C.Open()
+local midArea = NS.Areas.Create("待删中间", "target")
+local tailArea = NS.Areas.Create("待删末尾", "target")
+C.Refresh()
+click(areaRow(midArea.id))
+clickDelete(midArea.id)
+click(UI.modalConfirm)
+check("删除：删除中间区域后选中后一个",
+  NS.Areas.Find(midArea.id) == nil and C.view == "area" and C.selectedAreaId == tailArea.id)
+clickDelete(tailArea.id)
+click(UI.modalConfirm)
+check("删除：删除末尾区域后选中前一个，回到原来两区域",
+  NS.Areas.Find(tailArea.id) == nil and C.selectedAreaId == "area_2" and #NS.Areas.List() == 2)
+SlashCmdList["DING"]("")
+check("配置：窗口改动直接进入角色存档表，不新建独立状态",
+  DingCharacterDB.areas[1].id == "area_1" and DingCharacterDB.areas[1].name == "追踪"
+  and DingCharacterDB.areas[2].id == "area_2" and DingCharacterDB.areas[2].name == "新爆发"
+  and #DingCharacterDB.areas == 2)
+check("配置：关闭重开后数据与列表仍一致", (function()
+  C.Close(); C.Open()
+  return #NS.Areas.List() == 2 and #UI.areaRows == 2 and UI.poolCells and #UI.poolCells == 18
+end)())
+
+-- 11. 未学会：技能池和区域页都可查看/配置，图标灰显；运行时技能判定仍忽略。
+setSkillLearned("ghostly_strike", false)
+fire("SPELLS_CHANGED")
+check("未学会：SPELLS_CHANGED 让开着的技能池刷新，未学会图标仍在池中且置灰",
+  C.view == "pool" and #UI.poolCells == 18
+  and poolCell("ghostly_strike") ~= nil
+  and poolCell("ghostly_strike").textures[1].desaturated == true
+  and poolCell("kidney_shot").textures[1].desaturated == false)
+hover(poolCell("ghostly_strike"), true)
+local expectedUnlearnedTip = expectedPoolLines("ghostly_strike")
+expectedUnlearnedTip[#expectedUnlearnedTip + 1] = "未学会（可配置，当前不会在战斗中显示）"
+check("未学会：技能池 Tooltip 提示可配置但当前不会在战斗中显示",
+  textLinesEqual(TOOLTIP.lines, expectedUnlearnedTip)
+  and TOOLTIP.lineObjects[#expectedUnlearnedTip].fontObject == nil,
+  textLinesDiff(TOOLTIP.lines, expectedUnlearnedTip))
+hover(poolCell("ghostly_strike"), false)
+
+click(areaRow("area_2"))
+skillArea.skills = {
+  { skill = "strike", mode = "ready" },
+  { skill = "ghostly_strike", mode = "cooldown" },
+  { skill = "riposte", mode = "ready" },
+}
+C.Refresh()
+NS.EditMode.ApplyLayout(NS.GetActiveLayoutName())
+check("未学会：已配置的未学会关联仍显示在显示区，数据和原位置不丢",
+  #skillArea.skills == 3 and #UI.shownTiles == 3
+  and UI.shownTiles[1]._index == 1 and UI.shownTiles[2]._index == 2
+  and UI.shownTiles[3]._index == 3
+  and UI.shownTiles[1]._skillId == "strike"
+  and UI.shownTiles[2]._skillId == "ghostly_strike"
+  and UI.shownTiles[3]._skillId == "riposte")
+local ghostShown = modeTile(UI.shownTiles, "ghostly_strike", "cooldown")
+local strikeShown = modeTile(UI.shownTiles, "strike", "ready")
+check("未学会：显示区里未学会图标灰显、已学会正常",
+  ghostShown ~= nil and ghostShown._learned == false and ghostShown._icon.desaturated == true
+  and strikeShown ~= nil and strikeShown._learned == true and strikeShown._icon.desaturated == false,
+  tostring(ghostShown and ghostShown._learned) .. "/" .. tostring(ghostShown and ghostShown._icon.desaturated)
+    .. "/" .. tostring(strikeShown and strikeShown._learned) .. "/" .. tostring(strikeShown and strikeShown._icon.desaturated))
+local ghostConfigPreview = E.GetProxy("area_2").preview
+check("未学会：配置窗口预览不显示未学会图标（与 CDM 同规则），只留已学会的 2 枚",
+  ghostConfigPreview ~= nil and #(ghostConfigPreview.textures or {}) == 2
+  and ghostConfigPreview.textures[1].texture == NS.GetSkillTexture(NS.GetSkill("strike"))
+  and ghostConfigPreview.textures[2].texture == NS.GetSkillTexture(NS.GetSkill("riposte")),
+  tostring(ghostConfigPreview and #(ghostConfigPreview.textures or {})))
+local badHidden = false
+for _, tile in ipairs(UI.hiddenTiles) do
+  if (tile._skillId == "strike" and tile._mode == "ready")
+      or (tile._skillId == "riposte" and tile._mode == "ready")
+      or (tile._skillId == "ghostly_strike" and tile._mode == "cooldown") then
+    badHidden = true
+  end
+end
+local ghostReadyHidden = modeTile(UI.hiddenTiles, "ghostly_strike", "ready")
+check("未学会：不显示区也列出未配置的未学会技能方式并灰显",
+  not badHidden
+  and ghostReadyHidden ~= nil and ghostReadyHidden._learned == false
+  and ghostReadyHidden._icon.desaturated == true
+  and modeTile(UI.hiddenTiles, "kidney_shot", "cooldown") ~= nil)
+check("未学会：运行时技能判定仍不通过", NS.IsSkillModeVisible(NS.GetSkill("ghostly_strike"), "cooldown",
+  NS.GetSkill("ghostly_strike").modes.cooldown) == false)
+
+skillArea.skills[#skillArea.skills + 1] = { skill = "missing_skill", mode = "ready" }
+C.Refresh()
+check("未学会：真正失效的旧关联仍以「失效」入口逐项显示",
+  #UI.shownTiles == 4 and UI.shownTiles[4]._usable == false
+  and UI.shownTiles[4]._caption:GetText() == "失效"
+  and UI.shownTiles[4]._index == 4)
+dragTo(UI.shownTiles[4], UI.hiddenHeader)
+check("未学会：失效关联仍可拖出，未学会关联数据依旧保留",
+  #skillArea.skills == 3 and skillArea.skills[2].skill == "ghostly_strike")
+
+dragTo(UI.shownTiles[2], UI.hiddenHeader)
+check("未学会：已配置的未学会项可拖回不显示区，暂从显示配置移除",
+  #skillArea.skills == 2
+  and skillArea.skills[1].skill == "strike" and skillArea.skills[2].skill == "riposte"
+  and modeTile(UI.hiddenTiles, "ghostly_strike", "cooldown") ~= nil)
+dragTo(modeTile(UI.hiddenTiles, "ghostly_strike", "cooldown"), UI.displayHeader)
+check("未学会：未学会技能也能从「不显示」拖入「显示」区",
+  #skillArea.skills == 3 and skillArea.skills[3].skill == "ghostly_strike"
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown") ~= nil
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown")._icon.desaturated == true)
+
+local premedTile = modeTile(UI.hiddenTiles, "premeditation", "ready")
+dragTo(premedTile, UI.shownTiles[1], 5)
+check("未学会：从不显示插到可见项之前仍用真实 _index，未学会旧项保留",
+  #skillArea.skills == 4 and skillArea.skills[1].skill == "premeditation"
+  and skillArea.skills[4].skill == "ghostly_strike"
+  and #UI.shownTiles == 4 and UI.shownTiles[1]._index == 1 and UI.shownTiles[4]._index == 4)
+
+dragTo(UI.shownTiles[4], UI.shownTiles[1], 5)
+check("未学会：显示区内排序也包括未学会项，按真实索引移动",
+  #skillArea.skills == 4 and skillArea.skills[1].skill == "ghostly_strike"
+  and UI.shownTiles[1]._skillId == "ghostly_strike" and UI.shownTiles[1]._index == 1
+  and UI.shownTiles[1]._learned == false and UI.shownTiles[1]._icon.desaturated == true)
+
+setSkillLearned("ghostly_strike", true)
+fire("TRAIT_CONFIG_UPDATED")
+check("未学会：窗口开着重新学会，TRAIT_CONFIG_UPDATED 后原位恢复彩色",
+  C.view == "area" and #UI.shownTiles == 4
+  and #skillArea.skills == 4
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown") ~= nil
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown")._index == 1
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown")._icon.desaturated == false
+  and #NS.EditMode.GetProxy("area_2").preview.textures == 3)
+setSkillLearned("ghostly_strike", false)
+fire("PLAYER_TALENT_UPDATE")
+check("未学会：PLAYER_TALENT_UPDATE 后未学会项留在显示区并灰显",
+  #UI.shownTiles == 4 and modeTile(UI.shownTiles, "ghostly_strike", "cooldown") ~= nil
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown")._icon.desaturated == true
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown")._learned == false
+  and #skillArea.skills == 4
+  and #NS.EditMode.GetProxy("area_2").preview.textures == 3)
+setSkillLearned("ghostly_strike", true)
+fire("SPELLS_CHANGED")
+check("未学会：重新学会并经 SPELLS_CHANGED 刷新后四条关联都恢复彩色",
+  #UI.shownTiles == 4
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown")._index == 1
+  and modeTile(UI.shownTiles, "ghostly_strike", "cooldown")._icon.desaturated == false
+  and #NS.EditMode.GetProxy("area_2").preview.textures == 3)
+click(UI.homeButton)
+check("未学会：重新学会后技能池图标恢复颜色",
+  C.view == "pool" and poolCell("ghostly_strike").textures[1].desaturated == false)
+hover(poolCell("ghostly_strike"), true)
+check("未学会：已学会 Tooltip 不再带「未学会」行",
+  textLinesEqual(TOOLTIP.lines, expectedPoolLines("ghostly_strike")),
+  textLinesDiff(TOOLTIP.lines, expectedPoolLines("ghostly_strike")))
+hover(poolCell("ghostly_strike"), false)
+
+-- 12. 配置窗口：复用编辑模式预览（只读）、选中高亮、技能同步；预览不补位。
+C.Open()
+local E = NS.EditMode
+local activeLayoutName = NS.GetActiveLayoutName()
+local skillCfg = NS.GetAreaLayout(activeLayoutName, "area_2", true)
+skillCfg.hidden = nil
+skillCfg.maxCount = 5
+skillCfg.align = "left"
+skillCfg.iconSize = nil
+skillCfg.spacing = nil
+local trackCfg = NS.GetAreaLayout(activeLayoutName, "area_1", true)
+trackCfg.hidden = nil
+local area2 = assert(NS.Areas.Find("area_2"))
+local area1 = assert(NS.Areas.Find("area_1"))
+E.currentLayout = activeLayoutName
+E.ApplyLayout(activeLayoutName)
+-- 非战斗状态：运行时不一定有可见图标，但配置预览必须照常显示配置内容。
+IN_COMBAT, CD_READY, CAN_ATTACK = false, false, true
+NS.RefreshDisplay()
+local p1, p2 = E.GetProxy("area_1"), E.GetProxy("area_2")
+local trackFrame = containerFor("area_1")
+check("预览：打开配置窗口进入只读预览态（非编辑模式）",
+  C.frame:IsShown() and E.configPreviewOpen == true and E.editing == false)
+check("预览：非战斗状态仍显示非隐藏区域的编辑模式预览",
+  p2 and p2.preview and p2.preview:IsShown()
+  and p1 and p1.preview and p1.preview:IsShown())
+check("预览：内容来自己配置技能，不依赖运行时可见状态",
+  #area2.skills == 4 and #p2.preview.textures == 4
+  and p2.preview.textures[1].texture == NS.GetSkillTexture(NS.GetSkill(area2.skills[1].skill)))
+check("预览：配置窗口复用编辑模式预览框体，运行时区域已隐藏",
+  p2.preview == E.GetProxy("area_2").preview
+  and trackFrame ~= nil and trackFrame:IsShown() == false)
+check("预览：只读，不显示 LibEditMode 的选中/拖动框，也不给代理加鼠标脚本",
+  E.library.frameSelections[p2] and E.library.frameSelections[p2]:IsShown() == false
+  and p2.movable ~= true and p2.mouseEnabled == nil
+  and next(p2.scripts or {}) == nil)
+
+check("预览：已配置图标数少于 maxCount 时只画全部配置图标，不补位",
+  (function()
+    skillCfg.maxCount = 10
+    E.ApplyLayout(activeLayoutName)
+    return #p2.preview.textures == #area2.skills
+      and p2.size[1] == #area2.skills * 50 + (#area2.skills - 1) * 6
+  end)())
+check("预览：配置图标数大于 maxCount 时截断到 maxCount",
+  (function()
+    skillCfg.maxCount = 2
+    E.ApplyLayout(activeLayoutName)
+    return #p2.preview.textures == 2 and p2.size[1] == 2 * 50 + 6
+  end)())
+check("预览：存档 maxCount 缺省时按默认值 5，配置 4 条仍全部显示",
+  (function()
+    skillCfg.maxCount = nil
+    E.ApplyLayout(activeLayoutName)
+    return NS.GetAreaDisplay(activeLayoutName, "area_2").maxCount == 5
+      and #p2.preview.textures == #area2.skills
+  end)())
+
+click(areaRow("area_2"))
+local highlightFrame = NS.configHighlightFrame
+check("高亮：选中区域时描边锚在只读预览代理（不是运行时框体）",
+  highlightFrame and highlightFrame:IsShown()
+  and NS.configHighlightAreaId == "area_2"
+  and highlightFrame.lastPoint and highlightFrame.lastPoint.point == "BOTTOMRIGHT"
+  and highlightFrame.lastPoint.relativeTo == p2)
+check("高亮：沿用编辑模式同款九宫格高亮图集，只读且不接收鼠标脚本",
+  highlightFrame.template == "DisableUntrustedLayoutScriptsTemplate"
+  and highlightFrame._nineSliceKit == "editmode-actionbar-highlight"
+  and highlightFrame._nineSliceLayout
+  and highlightFrame._nineSliceLayout.TopLeftCorner
+  and highlightFrame._nineSliceLayout.Center
+  and highlightFrame.mouseEnabled == nil
+  and next(highlightFrame.scripts or {}) == nil)
+
+-- 右键：显示区图标弹出原生 CDM 样式上下文菜单，分配到不显示等同于拖回不显示。
+local tileForMenu = assert(modeTile(UI.shownTiles, "premeditation", "ready"))
+local menuCountBefore = #MENU_OPENED
+local tileMouseUp = assert(tileForMenu:GetScript("OnMouseUp"))
+tileMouseUp(tileForMenu, "RightButton", true)
+check("右键：显示区图标打开原生上下文菜单，仅含「分配到不显示」一项",
+  #MENU_OPENED == menuCountBefore + 1
+  and MENU_OPENED[#MENU_OPENED].owner == tileForMenu
+  and #MENU_OPENED[#MENU_OPENED].root.buttons == 1
+  and MENU_OPENED[#MENU_OPENED].root.buttons[1].text == "分配到不显示")
+local hiddenTileForMenu = assert(modeTile(UI.hiddenTiles, "kidney_shot", "cooldown"))
+local menuCountBeforeHidden = #MENU_OPENED
+hiddenTileForMenu:GetScript("OnMouseUp")(hiddenTileForMenu, "RightButton", true)
+check("右键：不显示区图标打开原生菜单，仅含「分配到显示」一项",
+  #MENU_OPENED == menuCountBeforeHidden + 1
+  and MENU_OPENED[#MENU_OPENED].owner == hiddenTileForMenu
+  and #MENU_OPENED[#MENU_OPENED].root.buttons == 1
+  and MENU_OPENED[#MENU_OPENED].root.buttons[1].text == "分配到显示")
+local skillsBeforeMenuRemove = #area2.skills
+MENU_OPENED[menuCountBefore + 1].root.buttons[1].callback()
+advance(0)
+check("右键：分配到不显示立即移除关联并刷新界面与预览",
+  #area2.skills == skillsBeforeMenuRemove - 1
+  and modeTile(UI.shownTiles, "premeditation", "ready") == nil
+  and modeTile(UI.hiddenTiles, "premeditation", "ready") ~= nil
+  and #p2.preview.textures == #area2.skills)
+local hiddenPremedTile = assert(modeTile(UI.hiddenTiles, "premeditation", "ready"))
+local hiddenAddMenuIndex = #MENU_OPENED + 1
+hiddenPremedTile:GetScript("OnMouseUp")(hiddenPremedTile, "RightButton", true)
+check("右键：不显示区图标的菜单同样只有一个「分配到显示」",
+  #MENU_OPENED == hiddenAddMenuIndex
+  and MENU_OPENED[hiddenAddMenuIndex].root.buttons[1].text == "分配到显示")
+MENU_OPENED[hiddenAddMenuIndex].root.buttons[1].callback()
+advance(0)
+check("右键：分配到显示追加到显示区末尾并立即刷新界面与预览",
+  #area2.skills == skillsBeforeMenuRemove
+  and area2.skills[#area2.skills].skill == "premeditation"
+  and modeTile(UI.shownTiles, "premeditation", "ready") ~= nil
+  and UI.shownTiles[#UI.shownTiles]._skillId == "premeditation"
+  and modeTile(UI.hiddenTiles, "premeditation", "ready") == nil
+  and #p2.preview.textures == #area2.skills)
+
+-- 空区域：预览不画图标，代理仍保留最小 1 枚宽占位；配置窗口选中时照常描边。
+click(areaRow("area_1"))
+check("高亮：选中 0 个配置图标的空区域也给空代理描边",
+  #area1.skills == 0 and #(p1.preview.textures or {}) == 0 and p1.preview:IsShown()
+  and p1.size[1] == 50
+  and highlightFrame:IsShown() and highlightFrame.lastPoint.relativeTo == p1)
+
+-- 布局隐藏的区域既不显示预览也不点亮；取消隐藏后恢复。
+NS.SetAreaHidden("area_1", true)
+advance(0)
+check("预览：被布局隐藏的区域不显示预览、不高亮",
+  p1.preview:IsShown() == false and highlightFrame:IsShown() == false)
+NS.SetAreaHidden("area_1", false)
+advance(0)
+check("预览：取消隐藏后预览与选中高亮恢复",
+  p1.preview:IsShown() == true and highlightFrame:IsShown() == true
+  and highlightFrame.lastPoint.relativeTo == p1)
+
+-- 配置窗口里调整技能关联：预览立即重建并保持只读/高亮。
+click(areaRow("area_2"))
+local oldPreview = p2.preview
+local beforeSkillCount = #area2.skills
+local removed = area2.skills[1]
+dragTo(UI.shownTiles[1], UI.hiddenHeader)
+check("预览：配置窗口移除技能后立即重建预览并减少图标",
+  #area2.skills == beforeSkillCount - 1
+  and p2.preview ~= oldPreview and oldPreview:IsShown() == false and oldPreview.parent == nil
+  and #p2.preview.textures == beforeSkillCount - 1 and p2.preview:IsShown()
+  and highlightFrame:IsShown() and highlightFrame.lastPoint.relativeTo == p2)
+dragTo(modeTile(UI.hiddenTiles, removed.skill, removed.mode), UI.displayHeader)
+check("预览：配置窗口加回技能后预览立即恢复对应图标",
+  #area2.skills == beforeSkillCount
+  and #p2.preview.textures == beforeSkillCount and p2.preview:IsShown()
+  and highlightFrame:IsShown() and highlightFrame.lastPoint.relativeTo == p2)
+
+click(UI.homeButton)
+check("高亮：选回技能池后清除", NS.configHighlightAreaId == nil and not highlightFrame:IsShown())
+
+C.Close()
+advance(0)
+check("预览：关闭配置窗口后隐藏只读预览并清除高亮",
+  E.configPreviewOpen == false and not p2.preview:IsShown()
+  and NS.configHighlightAreaId == nil and not highlightFrame:IsShown())
+check("预览：关闭配置窗口后运行时区域恢复显示", trackFrame:IsShown() == true)
+
+C.Open()
+click(areaRow("area_2"))
+check("预览：重开配置窗口后只读预览与高亮恢复", p2.preview:IsShown() and highlightFrame:IsShown())
+fireLibCallback("enter")
+check("预览：进入编辑模式关闭配置窗口，预览交回可拖的编辑模式",
+  not C.frame:IsShown() and E.configPreviewOpen == false
+  and E.editing == true and p2.preview:IsShown() and NS.configHighlightAreaId == nil
+  and highlightFrame:IsShown() == false)
+E.OnExit()
+advance(0.1)
+
+-- 13. 不显示区为空时的 CDM 空槽位。
+local savedArea2Skills = {}
+for i, assoc in ipairs(area2.skills) do
+  savedArea2Skills[i] = { skill = assoc.skill, mode = assoc.mode }
+end
+C.Open()
+area2.skills = {}
+for _, option in ipairs(NS.Areas.EligibleOptions("skill")) do
+  area2.skills[#area2.skills + 1] = { skill = option.skill.id, mode = option.mode }
+end
+click(areaRow("area_2"))
+check("界面：不显示区为空时也放一个 CDM 同款空槽位",
+  #UI.hiddenTiles == 0 and UI.hiddenEmptySlot ~= nil
+  and UI.hiddenEmptySlot._empty == true and UI.hiddenEmptySlot._icon.atlas == "cdm-empty"
+  and UI.displayEmptySlot == nil and #UI.shownTiles > 0)
+area2.skills = savedArea2Skills
+E.ApplyLayout(activeLayoutName)
+C.Refresh()
+check("界面：不显示区恢复可选技能后空槽位消失",
+  #UI.hiddenTiles > 0 and UI.hiddenEmptySlot == nil)
+C.Close()

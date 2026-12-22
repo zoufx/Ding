@@ -1,0 +1,27 @@
+# 白名单：只跟踪仓库配置、插件本体、测试、runner 和工作文档
+/*
+!/.gitignore
+!/AGENTS.md
+!/addon/
+!/tests/
+!/tools/
+!/_sim/
+!/docs/
+
+/tools/*
+!/tools/run-tests.py
+!/tools/run-sim.py
+
+/_sim/*
+!/_sim/scenarios/
+!/_sim/helpers/
+!/_sim/fixtures/
+
+# API 手册缓存可重新生成；docs 下其余 Markdown 纳入版本管理
+/docs/ref/api/
+
+__pycache__/
+*.pyc
+*.part
+Thumbs.db
+desktop.ini

@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="DING_OPEN_CONFIG" category="BINDING_HEADER_DING">
+    if Ding_OpenConfigFromBinding then Ding_OpenConfigFromBinding() end
+  </Binding>
+</Bindings>

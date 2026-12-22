@@ -1,0 +1,316 @@
+-- Ding/Rules.lua
+-- 职业技能/天赋静态规则与区域类型声明。
+-- 角色配置只记录选了哪些技能 + mode；光环 ID 等静态数据在职业规则里。
+local addonName, ns = ...
+
+-- Mode / AreaType 的唯一枚举定义：数组顺序就是顺序，allowedModes 在这里声明关联。
+ns.ModeDefs = {
+  { key = "READY", value = "ready", label = "就绪" },
+  { key = "COOLDOWN", value = "cooldown", label = "冷却" },
+  { key = "MISSING", value = "missing", label = "缺失" },
+  { key = "SELF_BUFF", value = "selfbuff", label = "追踪" },
+  { key = "TARGET_DEBUFF", value = "targetdebuff", label = "目标" },
+}
+ns.Mode = {}
+for _, def in ipairs(ns.ModeDefs) do ns.Mode[def.key] = def.value end
+
+ns.AreaTypeDefs = {
+  { key = "SKILL", value = "skill", label = "技能", allowedModes = { ns.Mode.READY, ns.Mode.COOLDOWN, ns.Mode.MISSING } },
+  { key = "TRACK", value = "track", label = "追踪", allowedModes = { ns.Mode.SELF_BUFF } },
+  { key = "TARGET", value = "target", label = "目标", allowedModes = { ns.Mode.TARGET_DEBUFF } },
+}
+ns.AreaType = {}
+ns.areaTypes = {}
+for _, def in ipairs(ns.AreaTypeDefs) do
+  ns.AreaType[def.key] = def.value
+  ns.areaTypes[def.value] = { allowedModes = def.allowedModes }
+end
+
+-- 职业技能与天赋的静态规则统一按职业 token 收纳；职业无关的枚举留在外面。
+ns.classRules = {
+  ROGUE = {
+    skillGroups = {
+      { id = "general", label = "通用" },
+      { id = "assassination", label = "奇袭" },
+      { id = "combat", label = "战斗" },
+      { id = "subtlety", label = "敏锐" },
+    },
+    talents = {
+      -- 敏锐天赋「靴中剑」：节点满级时刺击才附加连击点条件。
+      boot_knife = { treeID = 1111, nodeID = 105750, maxRank = 5 },
+    },
+    -- 技能按上面 ModeDefs 中最先出现的监控类型分组；多监控类型的技能归入其首个类型。
+    skills = {
+      strike = {
+        name = "刺击",
+        group = "general",
+        order = 2,
+        spells = { 1329283, 1329549 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            special = "strike_ready",
+            description = "冷却就绪，技能可用，战斗中，目标可攻击；敏锐天赋「靴中剑」点满 5 级时，连击点小于等于 3 时显示",
+          },
+        },
+      },
+  
+      ghostly_strike = {
+        name = "鬼魅攻击",
+        group = "subtlety",
+        order = 3,
+        spells = { 14278 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            special = "garrote_absent",
+            description = "冷却就绪，技能可用，战斗中，目标可攻击，目标没有绞喉时显示",
+            cdmWarning = "需要在暴雪CDM配置绞喉监控才生效",
+          },
+          [ns.Mode.COOLDOWN] = { combat = "out", needTarget = "enemy", usable = false, description = "冷却中，非战斗，目标可攻击时显示" },
+        },
+      },
+  
+      death_mark = {
+        name = "死亡印记",
+        group = "subtlety",
+        order = 5,
+        spells = { 1316709, 1325756, 1325757, 1325758 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            special = "death_mark_ready",
+            description = "冷却就绪，技能可用，战斗中，目标可攻击，目标有绞喉和割裂，连击点 4/5 时显示",
+            cdmWarning = "需要在暴雪CDM配置绞喉和割裂监控才生效",
+          },
+          [ns.Mode.TARGET_DEBUFF] = {
+            auraIDs = { 1316709, 1325756, 1325757, 1325758 },
+            description = "你施加给当前目标的死亡印记效果存在时显示，切换目标或效果结束即消失",
+          },
+        },
+      },
+  
+      riposte = {
+        name = "还击",
+        group = "combat",
+        order = 1,
+        spells = { 14251 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
+  
+      premeditation = {
+        name = "预谋",
+        group = "subtlety",
+        order = 4,
+        spells = { 14183 },
+        modes = {
+          [ns.Mode.READY] = { combat = "all", needTarget = "enemy", usable = true, special = "premeditation_ready", description = "冷却就绪，技能可用，目标可攻击，连击点小于等于 3 时显示" },
+          [ns.Mode.COOLDOWN] = { combat = "out", needTarget = "enemy", usable = false, description = "冷却中，非战斗，目标可攻击时显示" },
+        },
+      },
+  
+      cold_blood = {
+        name = "冷血",
+        group = "assassination",
+        order = 1,
+        spells = { 14177 },
+        modes = {
+          [ns.Mode.READY] = { combat = "all", needTarget = "enemy", usable = true, description = "冷却就绪，技能可用，目标可攻击时显示" },
+          [ns.Mode.COOLDOWN] = { combat = "out", needTarget = "enemy", usable = false, description = "冷却中，非战斗，目标可攻击时显示" },
+        },
+      },
+  
+      kidney_shot = {
+        name = "肾击",
+        group = "general",
+        order = 3,
+        spells = { 408, 8643 },
+        modes = {
+          [ns.Mode.COOLDOWN] = { combat = "all", usable = false, description = "冷却中时显示" },
+          [ns.Mode.TARGET_DEBUFF] = {
+            auraIDs = { 408, 8643 },
+            description = "你施加给当前目标的肾击效果存在时显示，切换目标或效果结束即消失",
+          },
+        },
+      },
+  
+      garrote = {
+        name = "绞喉",
+        group = "subtlety",
+        order = 1,
+        spells = { 703, 8631, 8632, 8633, 11289, 11290 },
+        modes = {
+          [ns.Mode.MISSING] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            special = "garrote_missing",
+            description = "战斗中，目标可攻击，客户端当前可施放，目标没有绞喉，连击点小于等于 3 时显示",
+            cdmWarning = "需要在暴雪CDM配置绞喉监控才生效",
+          },
+        },
+      },
+  
+      rupture = {
+        name = "割裂",
+        group = "subtlety",
+        order = 2,
+        spells = { 1943, 8639, 8640, 11273, 11274, 11275 },
+        modes = {
+          [ns.Mode.MISSING] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            special = "rupture_ready",
+            description = "战斗中，目标可攻击，客户端当前可施放，目标没有割裂，连击点 4/5 时显示",
+            cdmWarning = "需要在暴雪CDM配置割裂监控才生效",
+          },
+        },
+      },
+  
+      slice_and_dice = {
+        name = "切割",
+        group = "general",
+        order = 1,
+        spells = { 5171, 6774 },
+        modes = {
+          [ns.Mode.MISSING] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            special = "slice_and_dice_missing",
+            description = "战斗中，目标可攻击，客户端当前可施放，自身没有切割，连击点 1 及以上时显示",
+            cdmWarning = "需要在暴雪CDM配置切割监控才生效",
+          },
+        },
+      },
+  
+      poison = {
+        name = "毒药",
+        group = "general",
+        order = 10,
+        texture = 136242,
+        learnedSpell = 2842,
+        modes = {
+          [ns.Mode.MISSING] = {
+            combat = "all",
+            needTarget = "enemy",
+            usable = false,
+            special = "poison_missing",
+            description = "目标可攻击，任一已装备武器缺少有效毒药，或其毒药剩余时间不足 5 分钟、剩余次数不足 20 时显示",
+          },
+        },
+      },
+  
+      sap = {
+        name = "闷棍",
+        group = "general",
+        order = 6,
+        spells = { 2070, 6770, 11297 },
+        modes = {
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 1324482, 1324483, 1324484 },
+            description = "对敌人释放闷棍后显示，切换目标不影响追踪，直到闷棍效果结束",
+          },
+        },
+      },
+  
+      gouge = {
+        name = "凿击",
+        group = "general",
+        order = 7,
+        spells = { 1776, 1777, 8629, 11285, 11286 },
+        modes = {
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 1324481 },
+            description = "对敌人释放凿击后显示，切换目标不影响追踪，直到凿击效果结束",
+          },
+        },
+      },
+  
+      blind = {
+        name = "致盲",
+        group = "general",
+        order = 8,
+        spells = { 2094 },
+        modes = {
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 1324477 },
+            description = "对敌人释放致盲后显示，切换目标不影响追踪，直到致盲效果结束",
+          },
+        },
+      },
+  
+      poison_needle = {
+        name = "毒针",
+        group = "assassination",
+        order = 2,
+        spells = { 1329328 },
+        modes = {
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 1310703 },
+            description = "获得毒针效果时显示，效果结束即消失",
+          },
+        },
+      },
+  
+      sprint = {
+        name = "疾跑",
+        group = "general",
+        order = 5,
+        spells = { 2983, 8696, 11305 },
+        modes = {
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 2983, 8696, 11305 },
+            description = "获得疾跑效果时显示，效果结束即消失",
+          },
+        },
+      },
+  
+      evasion = {
+        name = "闪避",
+        group = "general",
+        order = 4,
+        spells = { 5277 },
+        modes = {
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 5277 },
+            description = "获得闪避效果时显示，效果结束即消失",
+          },
+        },
+      },
+  
+      cheap_shot = {
+        name = "偷袭",
+        group = "general",
+        order = 9,
+        spells = { 1833 },
+        modes = {
+          [ns.Mode.TARGET_DEBUFF] = {
+            auraIDs = { 1833 },
+            description = "你施加给当前目标的偷袭效果存在时显示，切换目标或效果结束即消失",
+          },
+        },
+      },
+    },
+  },
+}
+
+for _, class in pairs(ns.classRules) do
+  for id, skill in pairs(class.skills or {}) do
+    skill.id = id
+  end
+end
