@@ -9,6 +9,7 @@ local NORMAL_EVENTS = {
   "SPELL_UPDATE_USABLE", "ACTIONBAR_UPDATE_USABLE",
   "SPELL_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_COOLDOWN",
   "SPELLS_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE",
+  "ACTIVE_COMBAT_CONFIG_CHANGED",
   "PLAYER_EQUIPMENT_CHANGED",
   "BAG_UPDATE_DELAYED",
   "COOLDOWN_VIEWER_DATA_LOADED", "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED",
@@ -981,6 +982,19 @@ local function InstallCDMHooks()
   if ok1 or ok2 then cdmHooked = true end
 end
 
+local talentOrderRefreshQueued = false
+
+local function QueueTalentGroupOrderRefresh()
+  if talentOrderRefreshQueued then return end
+  talentOrderRefreshQueued = true
+  C_Timer.After(0, function()
+    talentOrderRefreshQueued = false
+    if ns.Config and ns.Config.RefreshTalentGroupOrder then
+      ns.Config.RefreshTalentGroupOrder()
+    end
+  end)
+end
+
 local function SyncRuntimeState()
   ns.GetCharacterDB()
   ns.RefreshLearned()
@@ -1002,16 +1016,27 @@ local function OnAddonEvent(_, event, arg1, arg2)
     ns.GetCharacterDB()
     ns.InitNativeFrames()
     SyncRuntimeState()
+    if ns.Config and ns.Config.RefreshTalentGroupOrder then ns.Config.RefreshTalentGroupOrder() end
     InstallCDMHooks()
     ns.RefreshDisplay()
 
-  elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+  elseif event == "PLAYER_LOGIN" then
+    SyncRuntimeState()
+    if ns.Config and ns.Config.RefreshTalentGroupOrder then ns.Config.RefreshTalentGroupOrder() end
+    ns.RequestRefresh()
+
+  elseif event == "PLAYER_ENTERING_WORLD" then
     SyncRuntimeState()
     ns.RequestRefresh()
 
   elseif event == "SPELLS_CHANGED"
     or event == "TRAIT_CONFIG_UPDATED"
-    or event == "PLAYER_TALENT_UPDATE" then
+    or event == "PLAYER_TALENT_UPDATE"
+    or event == "ACTIVE_COMBAT_CONFIG_CHANGED" then
+    if event == "TRAIT_CONFIG_UPDATED"
+      or event == "ACTIVE_COMBAT_CONFIG_CHANGED" then
+      QueueTalentGroupOrderRefresh()
+    end
     if ns.RefreshLearned() then
       if ns.EditMode and ns.EditMode.RefreshPreviews then ns.EditMode.RefreshPreviews() end
       if ns.Config and ns.Config.OnLearnedChanged then ns.Config.OnLearnedChanged() end

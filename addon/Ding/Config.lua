@@ -31,7 +31,7 @@ local FOOTER_CONCEPT_TEXT = table.concat({
   "区域类型：技能区域（技能状态） | 追踪区域（自身或目标追踪的特殊光环） | 目标区域（你施加给当前目标的减益）",
   "监控类型：就绪（技能可使用）| 冷却（技能冷却中）| 缺失（需要维持的光环或状态缺失）| 追踪（自身或目标追踪的特殊光环存在时显示）| 目标（你施加给当前目标的减益存在）",
 }, "\n")
-local NOTE_HINT_TEXT = "在编辑模式中调整区域位置、图标样式和显隐。"
+local NOTE_HINT_TEXT = "在编辑模式中调整区域位置、图标样式和显隐"
 
 local ICON_SIZE = 38
 local ICON_GAP = 8
@@ -238,9 +238,84 @@ local function NewScroll(parent, width, height)
     local current = self.GetVerticalScroll and self:GetVerticalScroll() or 0
     local nextValue = math.max(0, math.min(maxScroll or 0, current - (delta or 0) * 48))
     if self.SetVerticalScroll then self:SetVerticalScroll(nextValue) end
+    if self._dingUpdateScrollBar then self._dingUpdateScrollBar() end
   end)
   scroll._dingContent = content
   return scroll, content
+end
+
+local THIN_SCROLLBAR_WIDTH = 4
+local THIN_SCROLLBAR_HIT_WIDTH = 12
+local THIN_SCROLLBAR_MIN_THUMB = 24
+
+local function AttachThinScrollBar(scroll)
+  local bar = CreateFrame("Slider", nil, scroll)
+  bar:SetOrientation("VERTICAL")
+  bar:SetSize(THIN_SCROLLBAR_HIT_WIDTH, scroll:GetHeight())
+  bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", 0, 0)
+  bar:SetValueStep(0.01)
+  bar:SetObeyStepOnDrag(true)
+  if bar.SetFrameLevel then bar:SetFrameLevel((scroll:GetFrameLevel() or 1) + 5) end
+
+  local track = bar:CreateTexture(nil, "BACKGROUND")
+  track:SetColorTexture(1, 1, 1, 0.10)
+  track:SetWidth(THIN_SCROLLBAR_WIDTH)
+  track:SetPoint("TOP", bar, "TOP", 0, 0)
+  track:SetPoint("BOTTOM", bar, "BOTTOM", 0, 0)
+  bar._track = track
+
+  local thumb = bar:CreateTexture(nil, "ARTWORK")
+  thumb:SetColorTexture(0.82, 0.80, 0.74, 0.70)
+  thumb:SetSize(THIN_SCROLLBAR_WIDTH, THIN_SCROLLBAR_MIN_THUMB)
+  bar:SetThumbTexture(thumb)
+  bar._thumb = thumb
+
+  local syncing = false
+  local function Update()
+    if syncing then return end
+    local range = scroll:GetVerticalScrollRange() or 0
+    local viewport = scroll:GetHeight() or 0
+    local visible = range > 0 and viewport > 0
+    bar:SetShown(visible)
+    if not visible then
+      syncing = true
+      bar:SetMinMaxValues(0, 1)
+      bar:SetValue(0)
+      syncing = false
+      return
+    end
+    local offset = scroll:GetVerticalScroll() or 0
+    if offset < 0 then offset = 0 elseif offset > range then offset = range end
+    local thumbHeight = viewport * viewport / (range + viewport)
+    if thumbHeight < THIN_SCROLLBAR_MIN_THUMB then thumbHeight = THIN_SCROLLBAR_MIN_THUMB end
+    if thumbHeight > viewport then thumbHeight = viewport end
+    syncing = true
+    thumb:SetHeight(thumbHeight)
+    bar:SetMinMaxValues(0, range)
+    bar:SetValue(offset)
+    syncing = false
+  end
+
+  bar:SetScript("OnValueChanged", function(_, value)
+    if syncing then return end
+    local range = scroll:GetVerticalScrollRange() or 0
+    local offset = value or 0
+    if offset < 0 then offset = 0 elseif offset > range then offset = range end
+    scroll:SetVerticalScroll(offset)
+    Update()
+  end)
+  bar:EnableMouseWheel(true)
+  bar:SetScript("OnMouseWheel", function(_, delta)
+    local wheel = scroll:GetScript("OnMouseWheel")
+    if wheel then wheel(scroll, delta) end
+  end)
+
+  scroll:SetScript("OnScrollRangeChanged", function() Update() end)
+  scroll:SetScript("OnVerticalScroll", function() Update() end)
+  scroll._dingUpdateScrollBar = Update
+  bar.Update = Update
+  Update()
+  return bar
 end
 
 local FALLBACK_SKILL_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -373,26 +448,97 @@ local function TogglePoolGroup(groupId)
   Refresh()
 end
 
+local skillGroupOrder
+
+local function IsSecretTalentValue(value)
+  if type(issecretvalue) ~= "function" then return false end
+  local ok, secret = pcall(issecretvalue, value)
+  return not ok or secret == true
+end
+
+local function ReadTalentNodeRank(configID, nodeID)
+  if type(C_Traits) ~= "table" or type(C_Traits.GetNodeInfo) ~= "function" then return nil end
+  local ok, info = pcall(C_Traits.GetNodeInfo, configID, nodeID)
+  if not ok or type(info) ~= "table" then return nil end
+  local okRank, rank = pcall(function() return info.ranksPurchased end)
+  if not okRank or type(rank) ~= "number" or IsSecretTalentValue(rank) then return nil end
+  return rank
+end
+
+local function ComputeSkillGroupOrder()
+  local class = ns.GetClassRules and ns.GetClassRules() or nil
+  local source = class and class.skillGroups or {}
+  local configID
+  if type(C_ClassTalents) == "table" and type(C_ClassTalents.GetActiveConfigID) == "function" then
+    local ok, value = pcall(C_ClassTalents.GetActiveConfigID)
+    if ok and type(value) == "number" and value ~= 0 and not IsSecretTalentValue(value) then
+      configID = value
+    end
+  end
+  local entries = {}
+  for i, group in ipairs(source) do
+    local points = 0
+    if group.id ~= "general" and configID then
+      for _, nodeID in ipairs(group.talentNodeIDs or {}) do
+        local rank = ReadTalentNodeRank(configID, nodeID)
+        if rank then points = points + rank end
+      end
+    end
+    entries[i] = { group = group, index = i, points = points }
+  end
+  table.sort(entries, function(a, b)
+    local aGeneral, bGeneral = a.group.id == "general", b.group.id == "general"
+    if aGeneral ~= bGeneral then return aGeneral end
+    if a.points ~= b.points then return a.points > b.points end
+    return a.index < b.index
+  end)
+  local order = {}
+  for i, entry in ipairs(entries) do order[i] = entry.group end
+  return order
+end
+
+-- 只由 Core 在初始加载和天赋变化时调用；打开窗口、切页和普通刷新都只读缓存。
+function C.RefreshTalentGroupOrder()
+  local order = ComputeSkillGroupOrder()
+  local previous = skillGroupOrder
+  local changed = previous == nil or #previous ~= #order
+  if not changed then
+    for i = 1, #order do
+      if previous[i].id ~= order[i].id then
+        changed = true
+        break
+      end
+    end
+  end
+  skillGroupOrder = order
+  if changed and C.frame and C.frame:IsShown() and C.view == "pool" then
+    Refresh()
+  end
+  return changed
+end
+
 local function BuildSkillPool()
   local body = ui.rightContent
   local width = ui.contentWidth or 252
-  -- 设置页式的普通标题：不套底框、不加分隔条，避免像可点击标题栏或自绘横幅。
-  local header = Track(body, NewLabel(body, "GameFontNormalLarge", "技能池", COLOR.gold, width))
-  header:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -2)
-  header:SetJustifyH("LEFT")
-  ui.poolHeader = header
-
-  local headerHeight = header:GetStringHeight()
+  local className = UnitClass("player")
+  local description = Track(body, NewLabel(body, "GameFontHighlightSmall",
+    "当前职业：" .. tostring(className or "") .. "；当前窗口图标仅用于展示，配置请选择左侧区域，再拖动图标到「显示」，"
+      .. "悬停图标可查看技能适用区域与监控类型", COLOR.muted, width))
+  description:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -2)
+  description:SetJustifyH("LEFT")
+  description:SetWordWrap(true)
+  ui.poolDescription = description
+  local descriptionHeight = description:GetStringHeight()
   local dividerGap, dividerHeight = 5, 13
   local divider = Track(body, body:CreateTexture(nil, "ARTWORK"))
   divider:SetTexture(DIVIDER_TEXTURE)
   divider:SetSize(width, dividerHeight)
-  divider:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -dividerGap)
+  divider:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -dividerGap)
   ui.poolDivider = divider
 
   local cellW, cellH, cols = ICON_CELL_W, POOL_CELL_H, ICON_COLS
   local class = ns.GetClassRules and ns.GetClassRules() or nil
-  local groups = class and class.skillGroups or {}
+  local groups = skillGroupOrder or (class and class.skillGroups) or {}
   local skillsByGroup = {}
   for _, group in ipairs(groups) do skillsByGroup[group.id] = {} end
   for _, skill in ipairs(A.Skills()) do
@@ -408,14 +554,16 @@ local function BuildSkillPool()
   end
   -- 图标网格保持原来水平居中（左右各 15 留白）的排法。
   local gridLeft = math.floor((width - ((cols - 1) * cellW + ICON_SIZE)) / 2)
-  local sectionTop = 2 + headerHeight + dividerGap + dividerHeight + 8
+  local sectionTop = 2 + descriptionHeight + dividerGap + dividerHeight + 8
   local sectionHeaderHeight = 22
   local nextTop = sectionTop
   local lastBottom = sectionTop
   local previousHeader, previousGrid, previousCollapsed
   ui.poolHeaders, ui.poolGrids, ui.poolEmptySlots = {}, {}, {}
+  ui.poolGroupOrder = {}
   for _, group in ipairs(groups) do
     local groupId = group.id
+    ui.poolGroupOrder[#ui.poolGroupOrder + 1] = groupId
     local skills = skillsByGroup[groupId]
     local collapsed = PoolGroupCollapsed(groupId)
     local sectionHeader = Track(body, NewSectionHeader(body, group.label, width, collapsed,
@@ -473,17 +621,7 @@ local function BuildSkillPool()
     end
     previousHeader, previousGrid, previousCollapsed = sectionHeader, grid, collapsed
   end
-  local className = UnitClass("player")
-  local description = Track(body, NewLabel(body, "GameFontHighlightSmall",
-    "当前职业：" .. tostring(className or "") .. "。悬停图标可查看适用区域与监控类型。\n"
-      .. "这里只用于展示；配置请选择左侧区域，再拖动图标到「显示」。", COLOR.muted, width))
-  local descriptionTop = lastBottom + 12
-  description:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -descriptionTop)
-  description:SetJustifyH("LEFT")
-  description:SetWordWrap(true)
-  ui.poolDescription = description
-  local descriptionHeight = description:GetStringHeight()
-  ui.rightContent:SetSize(width, math.max(RIGHT_SCROLL_HEIGHT, descriptionTop + descriptionHeight + 16))
+  ui.rightContent:SetSize(width, math.max(RIGHT_SCROLL_HEIGHT, lastBottom + 16))
 end
 
 local function SkillKey(skillId, mode)
@@ -886,13 +1024,6 @@ local function BuildArea()
   end
   local body = ui.rightContent
   local width = ui.contentWidth or 252
-  local typeText = (TYPE_LABEL[area.type] or area.type) .. "区域"
-  local title = Track(body, NewLabel(body, "GameFontNormalLarge",
-    tostring(area.name or area.id) .. "（" .. typeText .. "）", COLOR.gold, width))
-  title:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -2)
-  title:SetJustifyH("LEFT")
-  title:SetWordWrap(true)
-  ui.areaTitle = title
 
   local list = area.skills or {}
   local present = {}
@@ -913,7 +1044,7 @@ local function BuildArea()
   local hiddenCollapsed = AreaSectionCollapsed(area.id, "hidden")
   local showHeader = Track(body, NewSectionHeader(body, "显示", width, showCollapsed,
     function() ToggleAreaSection(area.id, "show") end))
-  showHeader:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -14)
+  showHeader:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -2)
   local shownRows = math.ceil(#shownEntries / ICON_COLS)
   local showHeight = math.max(44, shownRows * ICON_CELL_H)
   local showGrid = Track(body, CreateFrame("Frame", nil, body))
@@ -964,10 +1095,9 @@ local function BuildArea()
   if marker.SetFrameLevel then marker:SetFrameLevel((body:GetFrameLevel() or 1) + 5) end
   ui.dragMarker = marker
 
-  local titleHeight = title:GetStringHeight()
   local afterShow = showCollapsed and 16 or (15 + showHeight + 18)
   local hiddenPart = hiddenCollapsed and 0 or (15 + hiddenHeight)
-  local contentHeight = 16 + titleHeight + 22 + afterShow + 22 + hiddenPart + 16
+  local contentHeight = 2 + 22 + afterShow + 22 + hiddenPart + 16
   local description = Track(body, NewLabel(body, "GameFontHighlightSmall",
     (TYPE_DESCRIPTION[area.type] or "") .. "\n" .. (TYPE_DRAG_HINT[area.type] or ""), COLOR.muted, width))
   local descriptionTop = contentHeight - 4
@@ -1061,7 +1191,6 @@ Refresh = function()
   RefreshHomeSelected()
   BuildAreaRows()
   ui.poolCells = {}
-  ui.areaTitle = nil
   ui.displayHeader, ui.displayGrid, ui.shownTiles = nil, nil, {}
   ui.hiddenHeader, ui.hiddenGrid, ui.hiddenTiles = nil, nil, {}
   ui.displayEmptySlot, ui.hiddenEmptySlot = nil, nil
@@ -1072,6 +1201,7 @@ Refresh = function()
   if ui.rightScroll and ui.rightScroll.SetVerticalScroll then ui.rightScroll:SetVerticalScroll(0) end
   if ui.rightScroll and ui.rightScroll.UpdateScrollChildRect then pcall(ui.rightScroll.UpdateScrollChildRect, ui.rightScroll) end
   if ui.areaScroll and ui.areaScroll.UpdateScrollChildRect then pcall(ui.areaScroll.UpdateScrollChildRect, ui.areaScroll) end
+  if ui.rightScrollBar and ui.rightScrollBar.Update then ui.rightScrollBar:Update() end
   local highlightAreaId = nil
   if C.frame:IsShown() and C.view == "area" then highlightAreaId = C.selectedAreaId end
   SyncConfigHighlight(highlightAreaId)
@@ -1966,6 +2096,7 @@ local function EnsureFrame()
   ui.rightScroll, ui.rightContent = NewScroll(right, CONTENT_WIDTH + 20, RIGHT_SCROLL_HEIGHT)
   ui.rightScroll:SetPoint("TOPLEFT", right, "TOPLEFT", 10, -8)
   ui.rightScroll:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", -8, 8)
+  ui.rightScrollBar = AttachThinScrollBar(ui.rightScroll)
 
   -- 透明 footer 区域：视觉底部使用原生 NineSlice，不自绘底板或分隔线。
   local footer = CreateFrame("Frame", nil, f)

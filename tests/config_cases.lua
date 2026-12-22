@@ -6,6 +6,13 @@ local UI = C.ui
 local E = NS.EditMode
 local LIB = E.library
 
+-- 前面的 cases.lua 会改 TRAIT_RANKS 验证技能条件；这里先清回 0 点并刷新顺序缓存，
+-- 让下面的默认分组顺序断言从同一起点开始。
+for _, group in ipairs(NS.GetClassRules("ROGUE").skillGroups) do
+  for _, nodeID in ipairs(group.talentNodeIDs or {}) do TRAIT_RANKS[nodeID] = 0 end
+end
+C.RefreshTalentGroupOrder()
+
 local function copyValue(value)
   if type(value) ~= "table" then return value end
   local out = {}
@@ -464,7 +471,7 @@ check("界面：底部说明区是统一总概念（区域类型 + 监控类型�
   and not UI.noteText:GetText():find("当前职业", 1, true))
 check("界面：底部总概念在上，黄色编辑模式提示在最后一行并居右",
   UI.noteHintText ~= nil
-  and UI.noteHintText:GetText() == "在编辑模式中调整区域位置、图标样式和显隐。"
+  and UI.noteHintText:GetText() == "在编辑模式中调整区域位置、图标样式和显隐"
   and UI.noteHintText.color and UI.noteHintText.color[1] == 1
   and UI.noteHintText.color[2] == 0.82 and UI.noteHintText.color[3] == 0
   and UI.noteHintText.justifyH == "RIGHT"
@@ -476,8 +483,8 @@ check("界面：底部总概念在上，黄色编辑模式提示在最后一行�
 check("界面：左下常驻说明已移除", UI.guideText == nil and UI.guideTitle == nil)
 hover(UI.enterEditModeButton, true)
 check("界面：编辑模式按钮悬停显示极简单行提示",
-  TOOLTIP.shown and #TOOLTIP.lines == 1 and TOOLTIP.lines[1]:find("位置", 1, true)
-  and TOOLTIP.lines[1]:find("图标样式", 1, true) and TOOLTIP.lines[1]:find("显隐", 1, true))
+  TOOLTIP.shown and #TOOLTIP.lines == 1
+  and TOOLTIP.lines[1] == "在编辑模式中调整区域位置、图标样式和显隐")
 hover(UI.enterEditModeButton, false)
 check("界面：移出提示隐藏", TOOLTIP.shown == false)
 
@@ -543,10 +550,12 @@ check("配置：无区域时左侧列表为空", #UI.areaRows == 0)
 check("界面：技能池入口使用原生列表行选中图集",
   UI.homeButton.ftype == "Button" and UI.homeButton._rowBg.shown == true
   and UI.homeButton._rowBg.atlas == "Options_List_Active")
-check("界面：技能池标题为与区域页一致的黄色普通标题",
-  UI.poolHeader:GetText() == "技能池"
-  and UI.poolHeader.color and UI.poolHeader.color[1] == 1
-  and UI.poolHeader.color[2] == 0.82 and UI.poolHeader.color[3] == 0)
+check("界面：技能池页不再显示页面标题，说明段移到内容顶部",
+  UI.poolHeader == nil and not hasText(UI.rightContent, "技能池")
+  and UI.poolDescription and UI.poolDescription.lastPoint
+  and UI.poolDescription.lastPoint.relativeTo == UI.rightContent
+  and UI.poolDescription.lastPoint.point == "TOPLEFT"
+  and UI.poolDescription.lastPoint.x == 0 and UI.poolDescription.lastPoint.y == -2)
 check("配置：首页展示当前职业全部 18 个预置技能", #UI.poolCells == 18, #UI.poolCells)
 local poolNames = {}
 for _, cell in ipairs(UI.poolCells) do
@@ -564,7 +573,7 @@ check("配置：技能池含闷棍等职业全部预置技能",
   and poolNames["绞喉"] == true and poolNames["割裂"] == true
   and poolNames["死亡印记"] == true)
 check("配置：技能池只读，没有点选编辑", UI.poolCells[1]:GetScript("OnClick") == nil)
-check("界面：技能池 5 列网格水平居中（左右各 15 留白），下面写当前职业说明",
+check("界面：技能池 5 列网格水平居中（左右各 15 留白），说明在内容顶部",
   UI.poolCells[1].size[2] == 58
   and UI.poolCells[1].lastPoint.relativeTo == UI.poolGrids.general
   and UI.poolCells[1].lastPoint.x == 0 and UI.poolCells[1].lastPoint.y == 0
@@ -573,19 +582,46 @@ check("界面：技能池 5 列网格水平居中（左右各 15 留白），下
   and UI.poolGrids.general.lastPoint.x + UI.poolCells[5].lastPoint.x + 38 == 252 - 15
   and UI.poolCells[6].lastPoint.x == 0 and UI.poolCells[6].lastPoint.y == -58
   and UI.poolDescription
-  and UI.poolDescription:GetText():find("当前职业：Rogue。悬停图标可查看适用区域与监控类型。", 1, true)
-  and UI.poolDescription:GetText():find("这里只用于展示；配置请选择左侧区域，再拖动图标到「显示」。", 1, true)
-  and UI.poolDescription.lastPoint and UI.poolDescription.lastPoint.y == -550
+  and UI.poolDescription:GetText()
+    == "当前职业：Rogue；当前窗口图标仅用于展示，配置请选择左侧区域，再拖动图标到「显示」，悬停图标可查看技能适用区域与监控类型"
+  and UI.poolDescription.lastPoint and UI.poolDescription.lastPoint.y == -2
   and UI.poolDescription.lastPoint.relativeTo == UI.rightContent
   and UI.poolDescription.lastPoint.relativePoint == "TOPLEFT"
-  and UI.rightContent.size[2] == 584)
-check("界面：技能池标题下有原生渐变细分隔线（252 宽，贴着标题下方）",
+  and UI.rightContent.size[2] == 554)
+check("界面：说明段下方保留原生渐变细分隔线（252 宽，距说明 5）",
   UI.poolDivider and UI.poolDivider.texture == "Interface\\Common\\UI-TooltipDivider-Transparent"
   and UI.poolDivider.size[1] == 252 and UI.poolDivider.size[2] == 13
   and UI.poolDivider.point and UI.poolDivider.point.point == "TOPLEFT"
-  and UI.poolDivider.point.relativeTo == UI.poolHeader
+  and UI.poolDivider.point.relativeTo == UI.poolDescription
   and UI.poolDivider.point.relativePoint == "BOTTOMLEFT"
   and UI.poolDivider.point.y == -5)
+local THIN = UI.rightScrollBar
+check("界面：右栏右缘新增 4 UI 细滚动条（12 UI 透明拖动区、无箭头），溢出时显示",
+  THIN and THIN.parent == UI.rightScroll and THIN.ftype == "Slider"
+  and THIN.orientation == "VERTICAL" and THIN.size[1] == 12 and THIN.size[2] == 430
+  and THIN.lastPoint and THIN.lastPoint.point == "TOPRIGHT"
+  and THIN.lastPoint.relativeTo == UI.rightScroll and THIN.lastPoint.x == 0 and THIN.lastPoint.y == 0
+  and THIN._thumb and THIN.thumbTexture == THIN._thumb and THIN._thumb.size[1] == 4
+  and THIN._track and THIN._track.size[1] == 4
+  and THIN._thumb.colorTexture and THIN._track.colorTexture
+  and THIN._track.colorTexture[4] < THIN._thumb.colorTexture[4]
+  and THIN.mouseWheel == true and THIN.obeyStepOnDrag == true and THIN:IsShown())
+local thinRange = UI.rightScroll:GetVerticalScrollRange()
+local thinMin, thinMax = THIN:GetMinMaxValues()
+check("界面：细滚动条按视口比例计算滑块高度，满滚范围时滑块在顶端",
+  thinRange == 124 and thinMin == 0 and thinMax == thinRange and THIN:GetValue() == 0
+  and math.abs(THIN._thumb.size[2] - 430 * 430 / (thinRange + 430)) < 0.01)
+THIN:SetValue(24)
+check("界面：拖动细滚动条滑块同步右栏滚动位置",
+  UI.rightScroll:GetVerticalScroll() == 24 and THIN:GetValue() == 24)
+UI.rightScroll:SetVerticalScroll(48)
+check("界面：右栏滚动位置变化后滑块位置同步", THIN:GetValue() == 48)
+local thinWheel = UI.rightScroll:GetScript("OnMouseWheel")
+thinWheel(UI.rightScroll, -1)
+check("界面：细滚动条保留右栏滚轮滚动",
+  UI.rightScroll:GetVerticalScroll() == 96 and THIN:GetValue() == 96)
+UI.rightScroll:SetVerticalScroll(0)
+check("界面：滚动位置复位后滑块回到顶端", THIN:GetValue() == 0)
 
 -- 1a. 首页按通用 / 奇袭 / 战斗 / 敏锐四组展示：归属数据、原生可折叠标题、组内归属顺序与空组槽位。
 local EXPECTED_SKILL_GROUPS = {
@@ -716,13 +752,13 @@ check("折叠：点击奇袭标题收起该组，箭头/网格/状态同步，�
   and UI.poolGrids.assassination:IsShown() == false
   and #UI.poolCells == 16 and poolCell("cold_blood") == nil and poolCell("poison_needle") == nil
   and NS.GetSkill("cold_blood").group == "assassination")
-check("折叠：收起后下一个标题紧接前一个标题下方，说明与内容高度随之上移",
+check("折叠：收起后下一个标题紧接前一个标题下方，滚动内容高度随之上移",
   UI.poolHeaders.combat.lastPoint.relativeTo == UI.poolHeaders.assassination
   and UI.poolHeaders.combat.lastPoint.relativePoint == "BOTTOMLEFT"
   and UI.poolHeaders.combat.lastPoint.x == 0 and UI.poolHeaders.combat.lastPoint.y == -16
   and UI.poolHeaders.subtlety.lastPoint.relativeTo == UI.poolGrids.combat
-  and UI.poolDescription.lastPoint.y == -475
-  and UI.rightContent.size[2] == 509)
+  and UI.poolDescription.lastPoint.y == -2
+  and UI.rightContent.size[2] == 479 and UI.rightScrollBar:IsShown() == true)
 C.Refresh()
 check("折叠：本次会话内刷新后奇袭仍保持收起，标题仍是原生折叠箭头",
   C.poolCollapsed.assassination == true and UI.poolHeaders.assassination.collapsed == true
@@ -733,7 +769,7 @@ check("折叠：再次点击展开奇袭，恢复 18 个图标与原布局",
   C.poolCollapsed.assassination == nil and UI.poolHeaders.assassination.collapsed == false
   and UI.poolHeaders.assassination.Right.atlas == "Options_ListExpand_Right_Expanded"
   and UI.poolGrids.assassination:IsShown() == true and #UI.poolCells == 18
-  and UI.poolDescription.lastPoint.y == -550 and UI.rightContent.size[2] == 584)
+  and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554)
 click(UI.poolHeaders.general)
 check("折叠：收起第一组通用后，奇袭标题紧接通用标题下方（16 间距）且通用图标隐藏",
   C.poolCollapsed.general == true and UI.poolHeaders.general.collapsed == true
@@ -741,12 +777,14 @@ check("折叠：收起第一组通用后，奇袭标题紧接通用标题下方�
   and UI.poolHeaders.assassination.lastPoint.relativeTo == UI.poolHeaders.general
   and UI.poolHeaders.assassination.lastPoint.relativePoint == "BOTTOMLEFT"
   and UI.poolHeaders.assassination.lastPoint.x == 0
-  and UI.poolHeaders.assassination.lastPoint.y == -16)
+  and UI.poolHeaders.assassination.lastPoint.y == -16
+  and UI.rightContent.size[2] == 430 and UI.rightScrollBar:IsShown() == false)
 click(UI.poolHeaders.general)
 check("折叠：再次点击展开通用，四组全部展开且布局恢复",
   C.poolCollapsed.general == nil and UI.poolHeaders.general.collapsed == false
   and UI.poolGrids.general:IsShown() == true and #UI.poolCells == 18
-  and UI.poolDescription.lastPoint.y == -550 and UI.rightContent.size[2] == 584)
+  and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554
+  and UI.rightScrollBar:IsShown() == true)
 
 -- 空组：临时把还击从战斗组拿走，验证没有技能时仍显示战斗标题栏、展开为空槽位。
 local riposteSkill = NS.GetSkill("riposte")
@@ -780,7 +818,7 @@ riposteSkill.group = "combat"
 C.Refresh()
 check("空组：还击恢复战斗组后重新显示图标、空槽位消失",
   poolCell("riposte") ~= nil and UI.poolEmptySlots.combat == nil and #UI.poolCells == 18
-  and UI.poolDescription.lastPoint.y == -550 and UI.rightContent.size[2] == 584)
+  and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554)
 
 local ghostCell = poolCell("ghostly_strike")
 local sapCell = poolCell("sap")
@@ -855,10 +893,10 @@ for _, item in ipairs(UI.rightContent._dynamic or {}) do
   if type(item.GetText) == "function" then poolDynamic[#poolDynamic + 1] = item:GetText() end
 end
 local poolCopy = table.concat(poolDynamic, "\n")
-check("界面：首页说明现在位于右栏内容底部（在图标之后），文案已更新为「适用区域与监控类型」",
-  poolCopy:find("技能池", 1, true)
-  and poolCopy:find("当前职业：Rogue。悬停图标可查看适用区域与监控类型。", 1, true)
-  and poolCopy:find("这里只用于展示；配置请选择左侧区域，再拖动图标到「显示」。", 1, true)
+check("界面：首页说明已移到右栏内容顶部（不再在图标之后），页面不再显示「技能池」标题",
+  UI.poolDescription.lastPoint.y == -2 and not poolCopy:find("技能池", 1, true)
+  and poolCopy:find("当前职业：Rogue；当前窗口图标仅用于展示，配置请选择左侧区域，再拖动图标到「显示」，"
+    .. "悬停图标可查看技能适用区域与监控类型", 1, true)
   and not poolCopy:find("监控方式与适用区域", 1, true)
   and not poolCopy:find("添加技能", 1, true))
 check("文案：底部说明区为不随技能池变化的静态总概念",
@@ -999,9 +1037,11 @@ check("界面：成功创建关闭弹窗后也清空弹窗临时控件引用",
   C.dialog == nil and not UI.modal:IsShown()
   and UI.modalTitle == nil and UI.modalNameBox == nil and UI.modalConfirm == nil
   and UI.modalCancel == nil and UI.areaTypeDropdown == nil)
-check("界面：区域页标题为黄色「名称（类型区域）」",
-  UI.areaTitle:GetText() == "追踪（追踪区域）"
-  and UI.areaTitle.color and UI.areaTitle.color[1] == 1 and UI.areaTitle.color[2] == 0.82)
+check("界面：区域页不再显示名称/类型页面标题，「显示」分区直接位于内容顶部",
+  UI.areaTitle == nil and not hasText(UI.rightContent, "追踪（追踪区域）")
+  and UI.displayHeader.lastPoint.relativeTo == UI.rightContent
+  and UI.displayHeader.lastPoint.point == "TOPLEFT"
+  and UI.displayHeader.lastPoint.x == 0 and UI.displayHeader.lastPoint.y == -2)
 check("配置：新区域显示区为空、不显示区列出该类型全部可用方式",
   #UI.shownTiles == 0 and #UI.hiddenTiles == #NS.Areas.EligibleOptions("track")
   and #NS.Areas.Find("area_1").skills == 0)
@@ -1075,8 +1115,8 @@ for _, item in ipairs(UI.rightContent._dynamic or {}) do
   if type(item.GetText) == "function" then areaTopCopy[#areaTopCopy + 1] = item:GetText() end
 end
 areaTopCopy = table.concat(areaTopCopy, "\n")
-check("说明：区域页滚动内容包含标题与底部说明",
-  areaTopCopy:find("爆发（技能区域）", 1, true)
+check("说明：区域页滚动内容不再包含页面标题，仍保留底部说明",
+  not areaTopCopy:find("爆发（技能区域）", 1, true)
   and areaTopCopy:find("显示区从左到右就是优先级", 1, true)
   and areaTopCopy:find("拖动图标可在「显示／不显示」间移动", 1, true))
 check("界面：区域页没有顶部重命名/删除大按钮", UI.renameButton == nil and UI.deleteButton == nil)
@@ -1499,8 +1539,9 @@ advance(0)
 local stillDisplayed = false
 for _, entry in ipairs(NS.lastAreas or {}) do if entry.area.id == "area_3" then stillDisplayed = true end end
 check("删除：刷新结果不再包含该区域", not stillDisplayed)
-check("删除：当前选中区域被删后选择相邻区域，标题同步",
-  C.view == "area" and C.selectedAreaId == "area_2" and UI.areaTitle:GetText() == "新爆发（技能区域）")
+check("删除：当前选中区域被删后选择相邻区域，区域页不再显示页面标题",
+  C.view == "area" and C.selectedAreaId == "area_2" and UI.areaTitle == nil
+  and not hasText(UI.rightContent, "新爆发（技能区域）"))
 
 -- 9. 编辑模式互斥与进入编辑模式的原生入口。
 C.Close()
@@ -1890,3 +1931,109 @@ C.Refresh()
 check("界面：不显示区恢复可选技能后空槽位消失",
   #UI.hiddenTiles > 0 and UI.hiddenEmptySlot == nil)
 C.Close()
+
+-- 14. 技能池分组顺序：按当前激活天赋配置三块已投点数倒序；同分按左→中→右（奇袭→战斗→敏锐）。
+local orderRules = NS.GetClassRules("ROGUE").skillGroups
+local function resetTalentRanks()
+  for _, group in ipairs(orderRules) do
+    for _, nodeID in ipairs(group.talentNodeIDs or {}) do TRAIT_RANKS[nodeID] = 0 end
+  end
+end
+local function setTalentGroupPoints(groupId, points)
+  for _, group in ipairs(orderRules) do
+    if group.id == groupId then
+      local nodeID = group.talentNodeIDs and group.talentNodeIDs[1]
+      if nodeID then TRAIT_RANKS[nodeID] = points end
+      return
+    end
+  end
+end
+local function poolGroupOrderText()
+  return table.concat(UI.poolGroupOrder or {}, ",")
+end
+local seenTalentNodes, totalTalentNodes = {}, 0
+local nodeCounts = {}
+for _, group in ipairs(orderRules) do
+  local nodes = group.talentNodeIDs
+  if nodes then nodeCounts[#nodeCounts + 1] = #nodes end
+  for _, nodeID in ipairs(nodes or {}) do
+    if seenTalentNodes[nodeID] then totalTalentNodes = -999 end
+    seenTalentNodes[nodeID] = true
+    totalTalentNodes = totalTalentNodes + 1
+  end
+end
+check("天赋排序：三块天赋节点映射为 奇袭17 / 战斗19 / 敏锐18，共54个且无重复",
+  nodeCounts[1] == 17 and nodeCounts[2] == 19 and nodeCounts[3] == 18 and totalTalentNodes == 54)
+
+resetTalentRanks()
+C.RefreshTalentGroupOrder()
+C.Open()
+check("天赋排序：全 0 点时按左中右排 通用→奇袭→战斗→敏锐",
+  poolGroupOrderText() == "general,assassination,combat,subtlety")
+
+setTalentGroupPoints("combat", 16)
+setTalentGroupPoints("subtlety", 31)
+C.Refresh()
+check("天赋排序：打开窗口和普通 Refresh 不重算点数（仍用旧缓存顺序）",
+  poolGroupOrderText() == "general,assassination,combat,subtlety")
+
+fire("TRAIT_CONFIG_UPDATED")
+advance(0)
+check("天赋排序：天赋变化后按投入点数倒序重排为 通用→敏锐→战斗→奇袭",
+  poolGroupOrderText() == "general,subtlety,combat,assassination")
+
+local talentDescBefore = UI.poolDescription
+UI.rightScroll:SetVerticalScroll(40)
+local realRefreshTalentOrder = C.RefreshTalentGroupOrder
+local talentOrderCalls = 0
+C.RefreshTalentGroupOrder = function(...)
+  talentOrderCalls = talentOrderCalls + 1
+  return realRefreshTalentOrder(...)
+end
+fire("TRAIT_CONFIG_UPDATED")
+fire("PLAYER_TALENT_UPDATE")
+fire("ACTIVE_COMBAT_CONFIG_CHANGED")
+advance(0)
+C.RefreshTalentGroupOrder = realRefreshTalentOrder
+check("天赋排序：同一轮多个天赋事件只合并重算一次；顺序没变不重建界面、滚动位置保留",
+  talentOrderCalls == 1 and UI.poolDescription == talentDescBefore
+  and UI.rightScroll:GetVerticalScroll() == 40)
+
+setTalentGroupPoints("subtlety", 0)
+setTalentGroupPoints("assassination", 10)
+setTalentGroupPoints("combat", 20)
+fire("PLAYER_TALENT_UPDATE")
+advance(0)
+check("天赋排序：PLAYER_TALENT_UPDATE 不触发顺序重算，仍用旧缓存",
+  poolGroupOrderText() == "general,subtlety,combat,assassination")
+fire("ACTIVE_COMBAT_CONFIG_CHANGED")
+advance(0)
+check("天赋排序：切换天赋配置事件后按新点数重排 通用→战斗→奇袭→敏锐",
+  poolGroupOrderText() == "general,combat,assassination,subtlety")
+
+setTalentGroupPoints("assassination", 10)
+setTalentGroupPoints("combat", 10)
+setTalentGroupPoints("subtlety", 10)
+fire("TRAIT_CONFIG_UPDATED")
+advance(0)
+check("天赋排序：三块同分时按左中右 奇袭→战斗→敏锐",
+  poolGroupOrderText() == "general,assassination,combat,subtlety")
+
+setTalentGroupPoints("assassination", 0)
+setTalentGroupPoints("combat", 0)
+setTalentGroupPoints("subtlety", 31)
+fire("SPELLS_CHANGED")
+advance(0)
+check("天赋排序：SPELLS_CHANGED 不重算顺序，仍为同分时的左中右顺序",
+  poolGroupOrderText() == "general,assassination,combat,subtlety")
+
+C.Close()
+fire("ACTIVE_COMBAT_CONFIG_CHANGED")
+advance(0)
+C.Open()
+check("天赋排序：窗口关闭时天赋变化只更新缓存，重开直接显示新顺序",
+  poolGroupOrderText() == "general,subtlety,assassination,combat", poolGroupOrderText())
+
+C.Close()
+resetTalentRanks()
+C.RefreshTalentGroupOrder()

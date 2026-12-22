@@ -205,3 +205,12 @@
 
 - 用户实战：对目标施放肾击后，目标区域的「肾击 · 目标」显示；效果结束/被驱散后消失；切到没有肾击的目标隐藏，切回仍有肾击的目标重新显示。
 - 结论：`Rules.lua` 的肾击 `targetdebuff` 用 `auraIDs = { 408, 8643 }` 可用，原「待实测后修正」注释已删除。I13 记录的 `1324474/1324475` 是当时自身隐藏 helper 路径的观察；当前目标区域直接用施放法术 ID `408/8643` 已被实战验证。
+
+### I29. 潜行者天赋分支、点数与切换事件实测（71542，2026-12-22）
+
+- **不能用常规专精/英雄天赋 API 区分三块**：`C_SpecializationInfo.GetSpecialization()` 返回 `1`，`C_SpecializationInfo.GetSpecializationInfo(1)` 返回 `specId=1488`、`name=潜行者`；索引 `2–4` 返回 `specId=0`、`name=nil`；全局 `GetSpecialization` / `GetSpecializationInfo` 为 `nil`。`C_ClassTalents.GetActiveHeroTalentSpec()` 返回 `nil`，`GetHeroTalentSpecsForClassSpec(1240266, 1488)` 无返回值；天赋树 `1111` 的 54 个节点中没有 `SubTreeSelection`（type 3），也没有非空 `subTreeID` / `subTreeActive`。
+- **当前角色配置**：`C_ClassTalents.GetActiveConfigID()` 返回非 secret 的 `1240266`；`C_Traits.GetConfigInfo(1240266)` 为 `name=潜行者`、`type=4`（CamelotCombat）、`treeIDs={1111}`。另有 `7336920`（同样 name=潜行者）与 `1240457`（Generic，空 name）。`C_ClassTalents.GetConfigIDsBySpecID(1488)` 返回空表，与 `C_Traits.GetConfigsByType` 列出的配置不一致，不可靠。
+- **三块节点**：树 `1111` 的 54 个节点都是单 entry，`ranksPurchased` 可读且非 secret。按 `posX` 明确分成三块（块内 4 列、x 间隔 600；跨块跳跃约 2200）：左块 `x=1020–2820` 17 个节点（冷血、毒针、毁伤、强化毒药等）对应 `skillGroups` 的 **奇袭**；中块 `x=5020–6820` 19 个节点（还击、剑刃乱舞、冲动、双武器专精等）对应 **战斗**；右块 `x=9080–10880` 18 个节点（预谋、鬼魅攻击、死亡印记、靴中剑、伺机待发等）对应 **敏锐**。节点 ID 清单登记在 `Rules.lua` 的 `ROGUE.skillGroups[*].talentNodeIDs`（17/19/18，共 54 个不重复）。
+- **当次点数**：逐节点读取 `C_Traits.GetNodeInfo(1240266, nodeID).ranksPurchased` 求和，奇袭 0、战斗 16、敏锐 31，总计 47 点（21 个节点已点）。因此按“投入点数倒序、同分按左→中→右”得到 **通用 → 敏锐 → 战斗 → 奇袭**；用户真机验收确认顺序和切换天赋重排正常。
+- **读取耗时（只读基准 20 次）**：遍历树 `1111` 的节点，每次 `pcall(C_Traits.GetNodeInfo, 1240266, nodeID)` 并累加 `ranksPurchased`：平均 `0.6342 ms`、中位 `0.6126 ms`、范围 `0.4714–0.9622 ms`，首次预热 `1.1384 ms`；累加始终 47，无 error、无 secret。顺序重算只在 `ADDON_LOADED` / `PLAYER_LOGIN` 和天赋事件后发生，结果进内存缓存；`C.Open()`、`Refresh()`、`BuildSkillPool` 不再读这些节点。
+- **一次切换天赋的只读事件探针（同一时间戳 `GetTime()=51018.081`）**：`PLAYER_TALENT_UPDATE`、`ACTIVE_COMBAT_CONFIG_CHANGED`、`PLAYER_SPECIALIZATION_CHANGED`、`SPELLS_CHANGED` 各 1 次；`TRAIT_CONFIG_UPDATED`、`TRAIT_NODE_CHANGED`、`TRAIT_NODE_CHANGED_PARTIAL`、`TRAIT_TREE_CHANGED`、`TRAIT_CONFIG_LIST_UPDATED`、`ACTIVE_PLAYER_SPECIALIZATION_CHANGED`、`TRAIT_CONFIG_CREATED`、`TRAIT_CONFIG_DELETED` 均为 0。据此顺序重算只监听 `ACTIVE_COMBAT_CONFIG_CHANGED`（切换已存天赋配置）和 `TRAIT_CONFIG_UPDATED`（同配置内改点保留；本轮切换未触发，改点场景尚未单独实测）；同一帧多事件用 `C_Timer.After(0)` 队列合并成一次计算。`PLAYER_TALENT_UPDATE` / `SPELLS_CHANGED` 只用于原有已学会状态刷新，不重算顺序。

@@ -355,6 +355,25 @@ function CreateFrame(ftype, name, parent, template)
   function f:Raise() self.raised = true end
   function f:SetDesaturated(v) self.desaturated = v end
   function f:EnableMouseWheel(v) self.mouseWheel = v end
+  function f:SetOrientation(v) self.orientation = v end
+  function f:SetMinMaxValues(minValue, maxValue)
+    self.minValue, self.maxValue = minValue, maxValue
+  end
+  function f:GetMinMaxValues() return self.minValue or 0, self.maxValue or 1 end
+  function f:SetValueStep(v) self.valueStep = v end
+  function f:SetObeyStepOnDrag(v) self.obeyStepOnDrag = v ~= false end
+  function f:SetThumbTexture(texture) self.thumbTexture = texture end
+  function f:SetValue(value)
+    if self.minValue and value < self.minValue then value = self.minValue end
+    if self.maxValue and value > self.maxValue then value = self.maxValue end
+    local changed = self.value ~= value
+    self.value = value
+    if changed then
+      local fn = self.scripts.OnValueChanged
+      if fn then fn(self, value) end
+    end
+  end
+  function f:GetValue() return self.value or 0 end
   function f:SetScrollChild(child)
     self.scrollChild = child
     child.parent = self
@@ -365,7 +384,11 @@ function CreateFrame(ftype, name, parent, template)
     return math.max(0, (self.scrollChild.size and self.scrollChild.size[2] or 0) - (self.size and self.size[2] or 0))
   end
   function f:GetVerticalScroll() return self.verticalScroll or 0 end
-  function f:SetVerticalScroll(v) self.verticalScroll = v end
+  function f:SetVerticalScroll(v)
+    self.verticalScroll = v
+    local fn = self.scripts.OnVerticalScroll
+    if fn then fn(self, v) end
+  end
   function f:SetText(v) self.text = v end
   function f:GetText() return self.text or "" end
   function f:SetAutoFocus(v) self.autoFocus = v end

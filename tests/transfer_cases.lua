@@ -287,11 +287,11 @@ S.Copy("默认", "副本")
 C.view, C.selectedAreaId = "area", "area_1"
 C.Refresh()
 check("切换方案：切换前选中的区域是 area_1", C.view == "area" and C.selectedAreaId == "area_1"
-  and UI.areaTitle and UI.areaTitle:GetText():find("重要", 1, true) ~= nil)
+  and UI.displayHeader ~= nil and #UI.shownTiles == 2)
 C.ApplySchemeSwitch("副本")
 check("切换方案：保持左侧区域选中状态且内容来自新方案",
   S.GetActiveName() == "副本" and C.view == "area" and C.selectedAreaId == "area_1"
-  and UI.areaTitle and UI.areaTitle:GetText():find("重要", 1, true) ~= nil)
+  and UI.displayHeader ~= nil and #UI.shownTiles == 2)
 table.remove(S.GetData("默认").areas, 1)
 C.ApplySchemeSwitch("默认")
 check("切换方案：新方案没有选中的区域 id 时回退技能池",

@@ -6,6 +6,10 @@ for _, skill in ipairs(NS.Areas.Skills()) do
   for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
   if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
 end
+for _, group in ipairs(NS.GetClassRules("ROGUE").skillGroups) do
+  if group.id == "subtlety" then TRAIT_RANKS[group.talentNodeIDs[1]] = 31 end
+  if group.id == "combat" then TRAIT_RANKS[group.talentNodeIDs[1]] = 16 end
+end
 
 fire("ADDON_LOADED", "Ding")
 local C = NS.Config
@@ -45,10 +49,12 @@ check("重载：保存的位置直接用于代理",
 
 SlashCmdList["DING"]("")
 check("重载：/ding 仍从技能池首页打开", C.frame:IsShown() and C.view == "pool" and #UI.areaRows == 2)
+check("重载：初始加载已按当前天赋点数排好技能池顺序（敏锐→战斗→奇袭）",
+  table.concat(UI.poolGroupOrder or {}, ",") == "general,subtlety,combat,assassination",
+  table.concat(UI.poolGroupOrder or {}, ","))
 click(UI.areaRows[2])
 check("重载：区域页恢复保存的显示顺序",
-  UI.areaTitle:GetText() == "爆发（技能区域）"
-  and #UI.shownTiles == 2
+  UI.areaTitle == nil and #UI.shownTiles == 2
   and UI.shownTiles[1]._skillId == "strike"
   and UI.shownTiles[1]._caption:GetText() == "就绪"
   and UI.shownTiles[2]._skillId == "riposte"
