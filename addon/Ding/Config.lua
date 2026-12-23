@@ -1892,14 +1892,10 @@ end
 -- 配置窗口关闭/自动隐藏后：撤掉只读预览，并让运行时区域按当前状态重新画出来。
 local function StopConfigPreview()
   local E = ns.EditMode
-  local wasOpen = E and E.configPreviewOpen
   if E and type(E.SetConfigPreviewOpen) == "function" then
     E.SetConfigPreviewOpen(false)
   end
   SyncConfigHighlight(nil)
-  if wasOpen and type(ns.RequestRefresh) == "function" then
-    ns.RequestRefresh()
-  end
 end
 
 local function GetCdmSettingsFrame()

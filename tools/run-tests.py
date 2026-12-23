@@ -19,7 +19,7 @@ except ImportError:
         sys.exit(2)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ADDON_FILES = ["Data.lua", "Rules.lua", "Core.lua", "Areas.lua", "Schemes.lua", "Native.lua", "EditMode.lua", "Transfer.lua", "Config.lua"]
+ADDON_FILES = ["Data.lua", "Rules.lua", "Core.lua", "Runtime.lua", "Areas.lua", "Schemes.lua", "Native.lua", "EditMode.lua", "Transfer.lua", "Config.lua"]
 
 
 def read(path: pathlib.Path) -> str:
@@ -69,6 +69,7 @@ def main() -> int:
         rt.execute(read(ROOT / "tests" / "cases.lua"))
         rt.execute(read(ROOT / "tests" / "config_cases.lua"))
         rt.execute(read(ROOT / "tests" / "transfer_cases.lua"))
+        rt.execute(read(ROOT / "tests" / "runtime_cases.lua"))
     except Exception:
         print(rt.eval("table.concat(LOG, '\\n')"))
         raise

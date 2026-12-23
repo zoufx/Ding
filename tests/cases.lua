@@ -103,7 +103,6 @@ local function resetState()
   UNITS = {}
   AURAS = {}
   TIMERS = {}
-  NS.refreshQueued = false
   IN_COMBAT = false
   CAN_ATTACK = true
   IS_FRIEND = false
@@ -243,19 +242,24 @@ check("配置：区域无记录时显示默认值", NS.GetAreaDisplay("test", "a
   and NS.GetAreaDisplay("test", "area_x").maxCount == 5)
 check("配置：area_1 覆盖默认值", NS.GetAreaDisplay("test", "area_1").maxCount == 2
   and NS.GetAreaDisplay("test", "area_1").align == "center")
-check("加载：特殊逻辑注册", type(NS.skillSpecials.strike_ready) == "function"
-  and type(NS.skillSpecials.premeditation_ready) == "function"
-  and type(NS.skillSpecials.garrote_absent) == "function"
-  and type(NS.skillSpecials.garrote_missing) == "function"
-  and type(NS.skillSpecials.rupture_ready) == "function"
-  and type(NS.skillSpecials.slice_and_dice_missing) == "function"
-  and type(NS.skillSpecials.death_mark_ready) == "function"
-  and NS.skillSpecials.cold_blood_ready == nil
-  and type(NS.skillSpecials.poison_missing) == "function")
-check("加载：UNIT_POWER_FREQUENT 仅注册 player",
-  NS.frame.events.UNIT_POWER_FREQUENT == true
-  and NS.frame.unitEvents.UNIT_POWER_FREQUENT.player == true
-  and NS.frame.unitEvents.UNIT_POWER_FREQUENT.target == nil)
+local conds = NS.GetClassRules("ROGUE").conditions
+check("加载：特殊条件由职业规则声明，旧 skillSpecials 兼容表已删除",
+  type(conds.strike_ready) == "table"
+  and type(conds.premeditation_ready) == "table"
+  and type(conds.garrote_absent) == "table"
+  and type(conds.garrote_missing) == "table"
+  and type(conds.rupture_ready) == "table"
+  and type(conds.slice_and_dice_missing) == "table"
+  and type(conds.death_mark_ready) == "table"
+  and conds.cold_blood_ready == nil
+  and type(conds.poison_missing) == "table"
+  and NS.skillSpecials == nil)
+local powerChannel = NS.Runtime.channels.power
+check("运行：有连击点需求时 UNIT_POWER_FREQUENT 仅注册 player 的按需通道",
+  NS.frame.events.UNIT_POWER_FREQUENT == nil
+  and powerChannel and powerChannel.registered == true
+  and powerChannel.frame.unitEvents.UNIT_POWER_FREQUENT.player == true
+  and powerChannel.frame.unitEvents.UNIT_POWER_FREQUENT.target == nil)
 check("死亡印记：有就绪模式，没有冷却模式",
   NS.GetSkill("death_mark").modes.ready ~= nil
   and NS.GetSkill("death_mark").modes.cooldown == nil)
@@ -538,7 +542,7 @@ check("毒药：装备事件触发检查", NS.poisonNeedsWarning == true and con
 
 local poisonChecks, refreshRequests = 0, 0
 local origPoisonCheck = NS.UpdatePoisonState
-local origRequestRefresh = NS.RequestRefresh
+local origRequestRefresh = NS.RefreshDisplay
 NS.UpdatePoisonState = function()
   poisonChecks = poisonChecks + 1
   return origPoisonCheck()
@@ -555,7 +559,7 @@ fire("PLAYER_TARGET_CHANGED")
 advance(0.1)
 check("毒药：无目标隐藏（目标切换刷新）", not contains(visibleSkills("area_2"), "poison"))
 check("毒药：目标不合格不检测", poisonChecks == 0, poisonChecks)
-check("毒药：目标切换仍请求刷新", refreshRequests == 1, refreshRequests)
+check("毒药：目标切换不请求全量刷新", refreshRequests == 0, refreshRequests)
 
 -- 目标满足条件：立即检测并更新显示
 poisonChecks, refreshRequests = 0, 0
@@ -564,7 +568,7 @@ POISON_OFF.charges = 100
 setUnit("target", "GUID-P2", "P2")
 fire("PLAYER_TARGET_CHANGED")
 check("毒药：目标切换立即检测", poisonChecks == 1, poisonChecks)
-check("毒药：目标切换仍请求刷新（合格目标）", refreshRequests == 1, refreshRequests)
+check("毒药：目标切换不请求全量刷新（合格目标）", refreshRequests == 0, refreshRequests)
 advance(0.1)
 check("毒药：目标变化触发检查后隐藏", NS.poisonNeedsWarning == false and not contains(visibleSkills("area_2"), "poison"))
 
@@ -581,7 +585,7 @@ check("毒药：背包事件不再请求刷新", refreshRequests == 0, refreshRe
 poisonChecks, refreshRequests = 0, 0
 fire("WEAPON_ENCHANT_CHANGED")
 check("毒药：附魔变化立即检测", poisonChecks == 1, poisonChecks)
-check("毒药：附魔变化状态改变才请求刷新", refreshRequests == 1, refreshRequests)
+check("毒药：附魔变化状态改变也不请求全量刷新", refreshRequests == 0, refreshRequests)
 advance(0.1)
 check("毒药：附魔变化后更新显示", NS.poisonNeedsWarning == true and contains(visibleSkills("area_2"), "poison"))
 
@@ -615,12 +619,12 @@ POISON_MAIN.charges = 100
 poisonChecks, refreshRequests = 0, 0
 fire("WEAPON_ENCHANT_CHANGED")
 check("毒药：涂毒后立即检测", poisonChecks == 1, poisonChecks)
-check("毒药：涂毒后状态改变请求刷新", refreshRequests == 1, refreshRequests)
+check("毒药：涂毒后状态改变也不请求全量刷新", refreshRequests == 0, refreshRequests)
 advance(0.1)
 check("毒药：涂毒后隐藏", NS.poisonNeedsWarning == false and not contains(visibleSkills("area_2"), "poison"))
 
 NS.UpdatePoisonState = origPoisonCheck
-NS.RequestRefresh = origRequestRefresh
+NS.RequestRefresh = nil
 resetState()
 
 -- 8. CDM 绞喉联动
@@ -994,6 +998,7 @@ setLearned({ 2842 }, true)
 setUnit("target", "GUID-POISON-GCD", "P")
 POISON_MAIN.enchantID = 999
 NS.UpdatePoisonState()
+NS.RefreshDisplay()
 CD_READY = false
 GCD_ON[2842] = true
 SPELL_USABLE[2842] = false
@@ -1001,6 +1006,11 @@ fire("SPELL_UPDATE_COOLDOWN")
 advance(0.1)
 check("毒药缺失：不受 GCD 与客户端可用性影响",
   contains(visibleSkills("area_2"), "poison") == true)
+check("毒药缺失：不订阅冷却与可用性高频事件",
+  NS.Runtime.channels.cooldown_update.registered == false
+  and NS.Runtime.channels.cooldown_actionbar.registered == false
+  and NS.Runtime.channels.usable_spell.registered == false
+  and NS.Runtime.channels.usable_actionbar.registered == false)
 
 -- 9c3. 切割：缺失模式，显式要求战斗中/目标/可用，连击点 >=1（场景分类/组队状态不影响显示）。
 resetState()
@@ -1102,22 +1112,24 @@ GCD_ON[5171] = nil
 -- 9d. 连击点刷新事件：仅 player + COMBO_POINTS
 resetState()
 advance(0.2)
-local comboRefreshCount = 0
-local origComboRefresh = NS.RefreshDisplay
-NS.RefreshDisplay = function()
-  comboRefreshCount = comboRefreshCount + 1
-  return origComboRefresh()
+setLearned({ 14183 }, true)
+NS.RefreshDisplay()
+local comboFlushCount = 0
+local origFlush = NS.Runtime.Flush
+NS.Runtime.Flush = function(self)
+  comboFlushCount = comboFlushCount + 1
+  return origFlush(self)
 end
 fire("UNIT_POWER_FREQUENT", "player", "ENERGY")
 advance(0.1)
-check("刷新：ENERGY 载荷不触发", comboRefreshCount == 0, comboRefreshCount)
+check("刷新：ENERGY 载荷不触发", comboFlushCount == 0, comboFlushCount)
 fire("UNIT_POWER_FREQUENT", "target", "COMBO_POINTS")
 advance(0.1)
-check("刷新：非 player 不触发", comboRefreshCount == 0, comboRefreshCount)
+check("刷新：非 player 不触发", comboFlushCount == 0, comboFlushCount)
 fire("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
 advance(0.1)
-check("刷新：player 的 COMBO_POINTS 触发一次", comboRefreshCount == 1, comboRefreshCount)
-NS.RefreshDisplay = origComboRefresh
+check("刷新：player 的 COMBO_POINTS 只触发一次相关批处理", comboFlushCount == 1, comboFlushCount)
+NS.Runtime.Flush = origFlush
 
 -- 10. 就绪默认 usable 与冷血去重
 resetState()
@@ -1279,21 +1291,26 @@ SPELL_USABLE[14183] = false
 check("预谋：冷却模式不加连击点条件",
   NS.IsSkillModeVisible(premeditationReady, "cooldown", premeditationReady.modes.cooldown) == true)
 
--- 11. RequestRefresh 合并
+-- 11. 同帧事件合并
 resetState()
 advance(0.2)
 setUnit("target", "GUID-R", "R")
-local refreshCount = 0
-local origRefresh = NS.RefreshDisplay
-NS.RefreshDisplay = function()
-  refreshCount = refreshCount + 1
-  return origRefresh()
+setLearned({ 14251 }, true)
+IN_COMBAT = true
+CD_READY = true
+NS.RefreshDisplay()
+local flushCount = 0
+local origRefreshFlush = NS.Runtime.Flush
+NS.Runtime.Flush = function(self)
+  flushCount = flushCount + 1
+  return origRefreshFlush(self)
 end
+IN_COMBAT = false
 fire("PLAYER_TARGET_CHANGED")
 fire("PLAYER_REGEN_ENABLED")
 advance(0.1)
-NS.RefreshDisplay = origRefresh
-check("刷新：同一帧多个事件只刷一次", refreshCount == 1, refreshCount)
+NS.Runtime.Flush = origRefreshFlush
+check("刷新：同一帧多个事件只合并处理一次", flushCount == 1, flushCount)
 
 -- 12. 无动画：skill 区域图标直接显示/隐藏
 resetState()

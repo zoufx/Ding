@@ -43,6 +43,10 @@ local BuildPreview
 local SyncUndoButton
 local pendingLayoutSource
 
+local function NotifyRuntime(opts)
+  if ns.Runtime and ns.Runtime.Notify then ns.Runtime:Notify(opts) end
+end
+
 local function PreviewShouldShow(id)
   local E = ns.EditMode
   return (E.editing or E.configPreviewOpen) and not ns.IsAreaHidden(id)
@@ -298,6 +302,7 @@ function ns.EditMode.SetConfigPreviewOpen(open)
   if E.configPreviewOpen == open then return end
   E.configPreviewOpen = open
   ApplyProxyVisibility()
+  NotifyRuntime()
 end
 
 function ns.EditMode.SyncPanel()
@@ -343,6 +348,7 @@ function ns.EditMode.OnEnter()
   E.dirty = false
   E.savedDuringExit = false
   SchedulePanelSync()
+  NotifyRuntime()
 end
 
 function ns.EditMode.OnExit()
@@ -365,7 +371,7 @@ function ns.EditMode.OnExit()
     ApplyProxyVisibility()
     -- 退出时按当前活动布局再兜底一次（正常切布局已在 OnLayout 刷新）
     ns.EditMode.ApplyLayout(E.currentLayout)
-    if hadUnsaved and ns.RequestRefresh then ns.RequestRefresh() end
+    NotifyRuntime()
     ReleaseNativeDirty()
   end)
 end
@@ -389,7 +395,7 @@ function ns.EditMode.OnNativeRevert()
   E.dirty = false
   E.savedDuringExit = false
   for id, proxy in pairs(proxies) do BuildPreview(proxy, id) end
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  NotifyRuntime()
   RefreshDialogs()
   ReleaseNativeDirty()
 end
@@ -403,7 +409,7 @@ function ns.EditMode.UndoRegion(id)
   E.dirty = next(E.staged) ~= nil
   E.savedDuringExit = false
   BuildPreview(proxies[id], id)
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  NotifyRuntime()
   if E.dirty then MarkNativeDirty() else ReleaseNativeDirty() end
   if E.library and E.library.RefreshFrameSettings then
     E.library:RefreshFrameSettings(proxies[id])
@@ -425,7 +431,7 @@ function ns.EditMode.OnLayout(layoutName)
     SyncProxiesToLayout(E.currentLayout)
   end
   SchedulePanelSync()
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  NotifyRuntime()
 end
 
 local function LayoutName(value)
@@ -469,7 +475,7 @@ local function OnNewLayoutCreated(_, newLayoutInfo, layoutType, layoutName, isLa
     end
     SchedulePanelSync()
   end
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  NotifyRuntime()
 end
 
 local function OnLayoutRenamed(oldName, newName)
@@ -482,12 +488,12 @@ local function OnLayoutRenamed(oldName, newName)
     if not E.editing then ns.EditMode.ApplyLayout(newName) end
     SchedulePanelSync()
   end
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  NotifyRuntime()
 end
 
 local function OnLayoutDeleted(layoutName)
   ns.LayoutData.Delete(layoutName)
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  NotifyRuntime()
 end
 
 local function HookLayoutLifecycle()
@@ -762,7 +768,7 @@ local function StageAreaSetting(areaId, field, layoutName, value)
   MarkNativeDirty()
   local proxy = proxies[areaId]
   if proxy then BuildPreview(proxy, areaId) end
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  NotifyRuntime()
 end
 
 local function BuildAreaSettings(lib, areaId)

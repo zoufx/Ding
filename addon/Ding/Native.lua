@@ -237,17 +237,17 @@ local function SyncContainerFrame(area, display, hidden)
   if hidden then c:Hide() else c:Show() end
 end
 
-local function SyncContainers(entries)
+local function SyncContainers(entries, dirty)
   local used = {}
   for _, entry in ipairs(entries or {}) do
     local area = entry.area
     if area and (area.type == ns.AreaType.TRACK or area.type == ns.AreaType.TARGET) then
       used[area.id] = true
-      SyncContainerFrame(area, entry.display, entry.hidden)
+      if dirty[area.id] then SyncContainerFrame(area, entry.display, entry.hidden) end
     end
   end
   for id, rec in pairs(containers) do
-    if not used[id] then rec.frame:Hide() end
+    if dirty[id] and not used[id] then rec.frame:Hide() end
   end
 end
 
@@ -290,8 +290,10 @@ local function CreateCustomIcon(skill, mode, iconSize, poolKey)
     pcall(function()
       f.cooldown:SetScript("OnCooldownDone", function()
         if f._customIconSuppressDone then return end
-        local ok, err = pcall(ns.RefreshDisplay)
-        if not ok then ns.RecordErrorLog("render", "OnCooldownDone", tostring(err)) end
+        if ns.Runtime and ns.Runtime.OnCooldownDone then
+          local ok, err = pcall(ns.Runtime.OnCooldownDone, ns.Runtime, f.skill)
+          if not ok then ns.RecordErrorLog("render", "OnCooldownDone", tostring(err)) end
+        end
       end)
     end)
   end
@@ -321,6 +323,7 @@ end
 
 local areaFrames = {}
 local areaCustomIcons = {}
+local areaCustomIconOwners = {}
 
 function ns.InitNativeFrames()
   if ns.nativeReady then return true end
@@ -338,9 +341,9 @@ end
 -- 配置窗口只读预览
 --------------------------------------------------------------------------------
 
-local function ConfigPreviewActive()
+local function RuntimeHidden()
   local E = ns.EditMode
-  return E and E.configPreviewOpen == true
+  return (E and E.configPreviewOpen == true) or (ns.Runtime and ns.Runtime.suppressed == true)
 end
 
 --------------------------------------------------------------------------------
@@ -482,79 +485,89 @@ local function ApplyCustomIconMode(customIcon, skill, mode)
   end
 end
 
-local function DrawAreas(areaEntries)
-  local usedAreas, usedCustomIcons = {}, {}
+local function DrawSkillArea(entry, usedAreas, usedCustomIcons)
+  local area = entry.area
   local count = 0
+  if area.type ~= ns.AreaType.SKILL then return 0 end
+  local frame = GetOrCreateAreaFrame(area.id)
+  usedAreas[area.id] = true
+  local display = entry.display
+  local visible = entry.skills or {}
+  local n = #visible
 
-  for _, entry in ipairs(areaEntries or {}) do
-    local area = entry.area
-    if area.type == ns.AreaType.SKILL then
-      local frame = GetOrCreateAreaFrame(area.id)
-      usedAreas[area.id] = true
-      local display = entry.display
-      local visible = entry.skills or {}
-      local n = #visible
+  if n == 0 then
+    frame:Hide()
+  else
+    local icon, gap = display.iconSize, display.spacing
+    local step = icon + gap
+    frame:SetSize(n * icon + (n - 1) * gap, icon)
+    ApplyAreaAnchor(frame, area.id, display.align)
+    frame:Show()
 
-      if n == 0 then
-        frame:Hide()
-      else
-        local icon, gap = display.iconSize, display.spacing
-        local step = icon + gap
-        frame:SetSize(n * icon + (n - 1) * gap, icon)
-        ApplyAreaAnchor(frame, area.id, display.align)
-        frame:Show()
-
-        for i, item in ipairs(visible) do
-          local key = area.id .. ":" .. item.assocIndex
-          local customIcon = areaCustomIcons[key]
-          if customIcon and (customIcon.skill ~= item.skill or customIcon.mode ~= item.mode) then
-            StopCustomIconGlow(customIcon)
-            ReturnCustomIcon(customIcon)
-            areaCustomIcons[key] = nil
-            customIcon = nil
-          end
-          if not customIcon then
-            customIcon = TakeCustomIcon(item.skill, item.mode, icon)
-            areaCustomIcons[key] = customIcon
-          else
-            ResizeIconHost(customIcon, icon)
-          end
-          usedCustomIcons[key] = true
-          customIcon:ClearAllPoints()
-          if display.align == "right" then
-            customIcon:SetPoint("RIGHT", frame, "RIGHT", -(i - 1) * step, 0)
-          else
-            customIcon:SetPoint("LEFT", frame, "LEFT", (i - 1) * step, 0)
-          end
-          customIcon:Show()
-          ApplyCustomIconMode(customIcon, item.skill, item.mode)
-        end
-        count = count + n
+    for i, item in ipairs(visible) do
+      local key = area.id .. ":" .. item.assocIndex
+      local customIcon = areaCustomIcons[key]
+      if customIcon and (customIcon.skill ~= item.skill or customIcon.mode ~= item.mode) then
+        StopCustomIconGlow(customIcon)
+        ReturnCustomIcon(customIcon)
+        areaCustomIcons[key] = nil
+        customIcon = nil
       end
+      if not customIcon then
+        customIcon = TakeCustomIcon(item.skill, item.mode, icon)
+        areaCustomIcons[key] = customIcon
+      else
+        ResizeIconHost(customIcon, icon)
+      end
+      areaCustomIconOwners[key] = area.id
+      usedCustomIcons[key] = true
+      customIcon:ClearAllPoints()
+      if display.align == "right" then
+        customIcon:SetPoint("RIGHT", frame, "RIGHT", -(i - 1) * step, 0)
+      else
+        customIcon:SetPoint("LEFT", frame, "LEFT", (i - 1) * step, 0)
+      end
+      customIcon:Show()
+      ApplyCustomIconMode(customIcon, item.skill, item.mode)
     end
+    count = n
   end
+  return count
+end
 
+local function CleanupSkillAreas(dirty, usedAreas, usedCustomIcons)
   for key, customIcon in pairs(areaCustomIcons) do
-    if not usedCustomIcons[key] then
+    local owner = areaCustomIconOwners[key]
+    if owner and dirty[owner] and not usedCustomIcons[key] then
       StopCustomIconGlow(customIcon)
       customIcon:Hide()
     end
   end
   for areaId, frame in pairs(areaFrames) do
-    if not usedAreas[areaId] then frame:Hide() end
+    if dirty[areaId] and not usedAreas[areaId] then frame:Hide() end
   end
-  return count
 end
 
-function ns.DrawDisplay(entries)
+-- 仅差异更新指定区域；其余区域的图标、发光、冷却刷和容器不触碰。
+function ns.ApplyRuntimeDisplay(entries, dirty)
   if not ns.InitNativeFrames() then return end
-  -- 编辑模式库没加载 = 插件没加载：InitEditMode 已记错误，这里不渲染
   if not ns.InitEditMode or not ns.InitEditMode() then return end
-  ns.areaCount = DrawAreas(entries)
-  ns.displayedCount = ns.areaCount
-  SyncContainers(entries)
-  -- 配置窗口显示只读预览期间，运行时区域只是继续保持状态同步，不显示在屏幕上。
-  if ConfigPreviewActive() then
+  local usedAreas, usedCustomIcons = {}, {}
+  local count = 0
+  for _, entry in ipairs(entries or {}) do
+    local id = entry.area.id
+    if dirty[id] then
+      count = count + DrawSkillArea(entry, usedAreas, usedCustomIcons)
+    end
+  end
+  CleanupSkillAreas(dirty, usedAreas, usedCustomIcons)
+  local total = 0
+  for _, entry in ipairs(entries or {}) do
+    if entry.area.type == ns.AreaType.SKILL then total = total + #(entry.skills or {}) end
+  end
+  ns.areaCount, ns.displayedCount = total, total
+  SyncContainers(entries, dirty)
+  if RuntimeHidden() then
     for _, frame in pairs(areaFrames) do frame:Hide() end
     for _, customIcon in pairs(areaCustomIcons) do customIcon:Hide() end
     for _, rec in pairs(containers) do rec.frame:Hide() end

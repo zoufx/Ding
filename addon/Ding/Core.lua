@@ -1,13 +1,11 @@
 -- Ding/Core.lua
--- 职责：配置、规则条件、毒药缓存、CDM 联动、合并刷新、事件、命令。
+-- 职责：配置、通用条件求值、毒药缓存、CDM 联动、常驻低频事件、命令。
 -- 不创建框体（渲染全在 Native.lua）。
 local addonName, ns = ...
 
 local NORMAL_EVENTS = {
   "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD",
-  "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-  "SPELL_UPDATE_USABLE", "ACTIONBAR_UPDATE_USABLE",
-  "SPELL_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_COOLDOWN",
+  "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
   "SPELLS_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE",
   "ACTIVE_COMBAT_CONFIG_CHANGED",
   "PLAYER_EQUIPMENT_CHANGED",
@@ -15,10 +13,6 @@ local NORMAL_EVENTS = {
   "COOLDOWN_VIEWER_DATA_LOADED", "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED",
   "COOLDOWN_VIEWER_TABLE_HOTFIXED", "EDIT_MODE_LAYOUTS_UPDATED",
   "PLAYER_LOGOUT",
-}
-local UNIT_EVENTS = {
-  UNIT_AURA = { "target" },
-  UNIT_POWER_FREQUENT = { "player" },
 }
 
 ns.db = nil
@@ -322,12 +316,9 @@ function ns.GetSkillPool()
   local class = ns.GetClassRules()
   local pool = class and class.skills
   if type(pool) ~= "table" then return {} end
-  local all = {}
   for id, skill in pairs(pool) do
     skill.id = id
-    for _, spellId in ipairs(skill.spells or {}) do all[spellId] = true end
   end
-  ns.allSpellIds = all
   classPoolCache = pool
   return pool
 end
@@ -364,9 +355,8 @@ end
 local gcdCache = {}
 ns.gcdCache = gcdCache
 
-function ns.UpdateCooldownGCD()
-  if not ns.allSpellIds then ns.GetSkillPool() end
-  for spellId in pairs(ns.allSpellIds or {}) do
+function ns.UpdateCooldownGCD(spellIds)
+  for spellId in pairs(spellIds or {}) do
     local ok, info = pcall(C_Spell.GetSpellCooldown, spellId)
     local flag
     if ok and info and not issecretvalue(info.isOnGCD) and type(info.isOnGCD) == "boolean" then
@@ -413,18 +403,6 @@ local function IsSpellUsableNow(spellId)
   return true
 end
 
-local function HasEnoughComboPoints()
-  local ok, points = pcall(UnitPower, "player", Enum.PowerType.ComboPoints)
-  if not ok or IsSecret(points) or type(points) ~= "number" then return false end
-  return points > 3
-end
-
-local function HasAtLeastOneComboPoint()
-  local ok, points = pcall(UnitPower, "player", Enum.PowerType.ComboPoints)
-  if not ok or IsSecret(points) or type(points) ~= "number" then return false end
-  return points >= 1
-end
-
 local function GetActiveTraitConfigID(treeID)
   if type(C_ClassTalents) == "table"
      and type(C_ClassTalents.GetActiveConfigID) == "function" then
@@ -455,12 +433,7 @@ local function GetTalentRank(talent)
   if not okRank or IsSecret(rank) or type(rank) ~= "number" then return nil end
   return rank
 end
-
-local function HasAtMostThreeComboPoints()
-  local ok, points = pcall(UnitPower, "player", Enum.PowerType.ComboPoints)
-  if not ok or IsSecret(points) or type(points) ~= "number" then return false end
-  return points <= 3
-end
+ns.GetTalentRank = GetTalentRank
 
 function ns.IsSkillLearned(skill)
   if type(IsSpellKnown) ~= "function" then return true end
@@ -522,6 +495,7 @@ local function CheckConditions(data)
   end
   return true
 end
+ns.CheckConditions = CheckConditions
 
 function ns.IsSkillReadyBase(skill)
   local ready = false
@@ -555,19 +529,6 @@ end
 -- 毒药：检查与显示分离
 --------------------------------------------------------------------------------
 
--- 武器附魔 ID（不是法术 ID）；由 tools/ids.py poison 从客户端 DB2 关系链生成，完整名单见
--- docs/ref/技术事实-J-ID获取.md。其中 623/624/626/627 也曾由实机涂毒样例核对。
-local POISON_ENCHANT_IDS = {
-  [7] = true, [8] = true, [22] = true, [23] = true, [35] = true,
-  [323] = true, [324] = true, [325] = true, [603] = true,
-  [623] = true, [624] = true, [625] = true, [626] = true, [627] = true,
-  [643] = true, [703] = true, [704] = true, [705] = true, [706] = true,
-  [2630] = true, [7254] = true, [7255] = true, [7256] = true,
-  [7542] = true, [7651] = true,
-}
-local POISON_LOW_TIME_MS = 5 * 60 * 1000
-local POISON_LOW_CHARGES = 20
-
 local function HasWeapon(invSlot)
   if type(GetInventoryItemID) ~= "function" then return true end
   local ok, itemID = pcall(GetInventoryItemID, "player", invSlot)
@@ -575,20 +536,29 @@ local function HasWeapon(invSlot)
   return itemID ~= nil and itemID ~= 0
 end
 
-local function PoisonHandNeedsWarning(weaponSlot, invSlot, requireWeapon)
+local function PoisonEnchantSet(cfg)
+  if type(cfg._enchantSet) == "table" then return cfg._enchantSet end
+  local set = {}
+  for _, id in ipairs(cfg.enchantIDs or {}) do set[id] = true end
+  cfg._enchantSet = set
+  return set
+end
+
+local function PoisonHandNeedsWarning(cfg, weaponSlot, invSlot, requireWeapon)
   if requireWeapon and not HasWeapon(invSlot) then return false end
   local ok, list = pcall(C_Item.GetWeaponEnchantInfo, weaponSlot)
   if not ok or type(list) ~= "table" then return false end
+  local ids = PoisonEnchantSet(cfg)
   for _, entry in ipairs(list) do
     if type(entry) == "table" and not IsSecret(entry) then
       local has, etype, eid = entry.hasEnchant, entry.enchantType, entry.enchantID
       if IsSecret(has) or IsSecret(etype) or IsSecret(eid) then return false end
       if has and Enum and Enum.ItemEnchantType
-         and etype == Enum.ItemEnchantType.Imbue and POISON_ENCHANT_IDS[eid] then
+         and etype == Enum.ItemEnchantType.Imbue and ids[eid] then
         local timeLeft, charges = entry.timeLeft, entry.charges
         if IsSecret(timeLeft) or IsSecret(charges) then return false end
-        local lowTime = type(timeLeft) == "number" and timeLeft < POISON_LOW_TIME_MS
-        local lowCharges = type(charges) == "number" and charges < POISON_LOW_CHARGES
+        local lowTime = type(timeLeft) == "number" and timeLeft < cfg.lowTimeMs
+        local lowCharges = type(charges) == "number" and charges < cfg.lowCharges
         return lowTime or lowCharges
       end
     end
@@ -597,8 +567,15 @@ local function PoisonHandNeedsWarning(weaponSlot, invSlot, requireWeapon)
 end
 
 function ns.UpdatePoisonState()
-  local main = PoisonHandNeedsWarning(Enum.WeaponSlot.MainHand, INVSLOT_MAINHAND, true)
-  local off = PoisonHandNeedsWarning(Enum.WeaponSlot.OffHand, INVSLOT_OFFHAND, true)
+  local class = ns.GetClassRules()
+  local cfg = class and class.poison
+  if type(cfg) ~= "table" then
+    local changed = ns.poisonNeedsWarning ~= false
+    ns.poisonNeedsWarning = false
+    return changed
+  end
+  local main = PoisonHandNeedsWarning(cfg, Enum.WeaponSlot.MainHand, INVSLOT_MAINHAND, true)
+  local off = PoisonHandNeedsWarning(cfg, Enum.WeaponSlot.OffHand, INVSLOT_OFFHAND, true)
   local value = (main or off) and true or false
   local changed = value ~= ns.poisonNeedsWarning
   ns.poisonNeedsWarning = value
@@ -606,12 +583,9 @@ function ns.UpdatePoisonState()
 end
 
 --------------------------------------------------------------------------------
--- CDM 光环联动
+-- CDM 光环联动：定义在职业规则，通用读取/缓存逻辑在这里
 --------------------------------------------------------------------------------
 
-local GARROTE_IDS = { 703, 8631, 8632, 8633, 11289, 11290 }
-local RUPTURE_IDS = { 1943, 8639, 8640, 11273, 11274, 11275 }
-local SLICE_AND_DICE_IDS = { 5171, 6774 }
 local CDM_VIEWERS = { "EssentialCooldownViewer", "UtilityCooldownViewer", "BuffIconCooldownViewer", "BuffBarCooldownViewer" }
 local CDM_RETRY_SECONDS = 0.5
 
@@ -630,18 +604,39 @@ local function NewCDMAura(cooldownID, ids, unit)
   }
 end
 
-local GARROTE = NewCDMAura(200242, GARROTE_IDS, "target")
-local RUPTURE = NewCDMAura(200247, RUPTURE_IDS, "target")
-local SLICE_AND_DICE = NewCDMAura(200249, SLICE_AND_DICE_IDS, "player")
-local CDM_AURAS = { GARROTE, RUPTURE, SLICE_AND_DICE }
+local cdmByClass = {}
+
+local function GetClassCDM(defs)
+  if not defs then return nil end
+  local cached = cdmByClass[defs]
+  if cached then return cached end
+  local result = {}
+  for name, spec in pairs(defs) do
+    result[name] = NewCDMAura(spec.cooldownID, spec.ids or {}, spec.unit)
+  end
+  cdmByClass[defs] = result
+  return result
+end
+
+local function GetCurrentCDM()
+  local class = ns.GetClassRules()
+  return GetClassCDM(class and class.cdmAuras)
+end
 
 local function ResetCDMCache()
-  for _, def in ipairs(CDM_AURAS) do
-    local c = def.cache
-    c.state, c.frame, c.retryAt = "unknown", nil, 0
+  for _, auras in pairs(cdmByClass) do
+    for _, def in pairs(auras) do
+      local c = def.cache
+      c.state, c.frame, c.retryAt = "unknown", nil, 0
+    end
   end
 end
 ns.ResetCDMCache = ResetCDMCache
+
+function ns.GetCDMDefinition(name)
+  local auras = GetCurrentCDM()
+  return auras and auras[name]
+end
 
 local function FrameMatchesDebuff(frame, def)
   local okId, cid = pcall(function() return frame.cooldownID end)
@@ -716,45 +711,69 @@ local function CDMAuraAbsent(def)
 end
 
 function ns.GetCDMState()
-  return GARROTE.cache.state
+  local class = ns.GetClassRules()
+  local def = ns.GetCDMDefinition(class and class.primaryCDM)
+  return def and def.cache.state or "unknown"
 end
 
 --------------------------------------------------------------------------------
 -- 技能特殊逻辑与可见性
 --------------------------------------------------------------------------------
 
-ns.skillSpecials = {
-  strike_ready = function()
-    local class = ns.GetClassRules()
-    local talent = class and class.talents and class.talents.boot_knife
-    if not talent then return true end
-    local rank = GetTalentRank(talent)
-    if rank ~= talent.maxRank then return true end
-    return HasAtMostThreeComboPoints()
-  end,
-  premeditation_ready = function()
-    return HasAtMostThreeComboPoints()
-  end,
-  garrote_absent = function()
-    return CDMAuraAbsent(GARROTE)
-  end,
-  garrote_missing = function()
-    return HasAtMostThreeComboPoints() and CDMAuraAbsent(GARROTE)
-  end,
-  rupture_ready = function()
-    return HasEnoughComboPoints() and CDMAuraAbsent(RUPTURE)
-  end,
-  slice_and_dice_missing = function()
-    return HasAtLeastOneComboPoint() and CDMAuraAbsent(SLICE_AND_DICE)
-  end,
-  death_mark_ready = function()
-    return HasEnoughComboPoints()
-      and IsCDMAuraPresent(GARROTE) == true and IsCDMAuraPresent(RUPTURE) == true
-  end,
-  poison_missing = function()
-    return ns.poisonNeedsWarning == true
-  end,
-}
+local function ReadComboPoints()
+  local ok, points = pcall(UnitPower, "player", Enum.PowerType.ComboPoints)
+  if not ok or IsSecret(points) or type(points) ~= "number" then return nil end
+  return points
+end
+
+local function ComboAtMost(value)
+  local points = ReadComboPoints()
+  return points ~= nil and points <= value
+end
+
+local function ComboAtLeast(value)
+  local points = ReadComboPoints()
+  return points ~= nil and points >= value
+end
+
+local function EvaluateConditionDef(def, class)
+  if type(def) ~= "table" then return false end
+  local comboMaxGateOpen = true
+  if def.talent then
+    local talent = class and class.talents and class.talents[def.talent]
+    if not talent then
+      if def.requireMaxRank then comboMaxGateOpen = false end
+    else
+      local rank = GetTalentRank(talent)
+      if def.requireMaxRank then comboMaxGateOpen = rank == talent.maxRank end
+    end
+  end
+  if comboMaxGateOpen and def.comboMax ~= nil and not ComboAtMost(def.comboMax) then return false end
+  if def.comboMin ~= nil and not ComboAtLeast(def.comboMin) then return false end
+  if type(def.cdm) == "table" then
+    local auras = GetCurrentCDM()
+    for _, check in ipairs(def.cdm) do
+      local aura = auras and auras[check.name]
+      if not aura then return false end
+      local present = IsCDMAuraPresent(aura)
+      if check.present then
+        if present ~= true then return false end
+      elseif not CDMAuraAbsent(aura) then
+        return false
+      end
+    end
+  end
+  if def.poison and ns.poisonNeedsWarning ~= true then return false end
+  return true
+end
+
+local function EvaluateSpecial(name)
+  local class = ns.GetClassRules()
+  local def = class and class.conditions and class.conditions[name]
+  if not def then return false end
+  local ok, pass = pcall(EvaluateConditionDef, def, class)
+  return ok and pass == true
+end
 
 function ns.IsSkillModeVisible(skill, mode, modeData)
   modeData = modeData or (skill.modes and skill.modes[mode]) or {}
@@ -777,27 +796,10 @@ function ns.IsSkillModeVisible(skill, mode, modeData)
   end
 
   if modeData.special then
-    local fn = ns.skillSpecials[modeData.special]
-    if type(fn) ~= "function" then return false end
-    local ok, pass = pcall(fn, { skill = skill, mode = mode, data = modeData })
-    if not ok or pass == false then return false end
+    if not EvaluateSpecial(modeData.special) then return false end
   end
   return true
 end
-
---------------------------------------------------------------------------------
--- 合并刷新
---------------------------------------------------------------------------------
-
-local function RefreshDisplayQueued()
-  if ns.refreshQueued then return end
-  ns.refreshQueued = true
-  C_Timer.After(0, function()
-    ns.refreshQueued = false
-    if ns.db then ns.RefreshDisplay() end
-  end)
-end
-ns.RequestRefresh = RefreshDisplayQueued
 
 function ns.GetActiveLayoutName()
   local lib = ns.EditMode and ns.EditMode.library
@@ -916,38 +918,17 @@ function ns.SetAreaHidden(id, hidden)
   if not rec then return end
   if hidden then rec.hidden = true else rec.hidden = nil end
   if ns.EditMode and ns.EditMode.SyncPanel then ns.EditMode.SyncPanel() end
-  ns.RequestRefresh()
+  if ns.SetConfigHighlightArea and ns.Config then
+    pcall(ns.SetConfigHighlightArea, ns.Config.selectedAreaId)
+  end
+  if ns.Runtime then ns.Runtime:Notify() end
 end
 
 function ns.RefreshDisplay()
   if not ns.db then return end
   local perfStart = P.active and PerfClock() or nil
-  local layoutName = ns.GetActiveLayoutName()
-  local areas = {}
-
-  for _, area in ipairs(ns.GetCharacterDB().areas) do
-    if type(area) == "table" and area.id then
-      local display = ns.GetAreaDisplay(layoutName, area.id)
-      local hidden = ns.IsAreaHidden(area.id, layoutName)
-      local entry = { area = area, display = display, hidden = hidden, skills = {} }
-      if area.type == ns.AreaType.SKILL and not hidden then
-        local visible = {}
-        for i, assoc in ipairs(area.skills or {}) do
-          local skill = ns.GetSkill(assoc.skill)
-          local data = skill and skill.modes and skill.modes[assoc.mode]
-          if data and ns.IsSkillModeVisible(skill, assoc.mode, data) then
-            visible[#visible + 1] = { skill = skill, mode = assoc.mode, assocIndex = i }
-          end
-        end
-        while #visible > display.maxCount do table.remove(visible) end
-        entry.skills = visible
-      end
-      areas[#areas + 1] = entry
-    end
-  end
-
-  local ok, err = pcall(ns.DrawDisplay, areas)
-  ns.lastAreas = areas
+  -- 兼容入口：仅供直接调用/测试强制全量对账，不再被游戏事件或配置通知调用。
+  local ok, err = pcall(ns.Runtime.FullRefresh, ns.Runtime)
   if not ok then
     pcall(ns.HideAllDisplay)
     ns.RecordErrorLog("render", "native", tostring(err))
@@ -967,12 +948,10 @@ local cdmHooked = false
 local function InstallCDMHooks()
   if cdmHooked then return end
   local ok1 = pcall(hooksecurefunc, C_CooldownViewer, "SetLayoutData", function()
-    ResetCDMCache()
-    ns.RequestRefresh()
+    if ns.Runtime then ns.Runtime:OnCDMChanged() end
   end)
   local ok2 = pcall(hooksecurefunc, C_EditMode, "SaveLayouts", function()
-    ResetCDMCache()
-    ns.RequestRefresh()
+    if ns.Runtime then ns.Runtime:OnCDMChanged() end
   end)
   if ok1 or ok2 then cdmHooked = true end
 end
@@ -1012,16 +991,19 @@ local function OnAddonEvent(_, event, arg1, arg2)
     SyncRuntimeState()
     if ns.Config and ns.Config.RefreshTalentGroupOrder then ns.Config.RefreshTalentGroupOrder() end
     InstallCDMHooks()
-    ns.RefreshDisplay()
+    ns.Runtime.active = true
+    ns.Runtime:Reconcile({ allowPoisonCheck = false, forceDraw = true })
 
   elseif event == "PLAYER_LOGIN" then
     SyncRuntimeState()
     if ns.Config and ns.Config.RefreshTalentGroupOrder then ns.Config.RefreshTalentGroupOrder() end
-    ns.RequestRefresh()
+    ns.Runtime.active = true
+    ns.Runtime:Reconcile({ allowPoisonCheck = false })
 
   elseif event == "PLAYER_ENTERING_WORLD" then
     SyncRuntimeState()
-    ns.RequestRefresh()
+    ns.Runtime.active = true
+    ns.Runtime:Reconcile({ allowPoisonCheck = false })
 
   elseif event == "SPELLS_CHANGED"
     or event == "TRAIT_CONFIG_UPDATED"
@@ -1035,58 +1017,23 @@ local function OnAddonEvent(_, event, arg1, arg2)
       if ns.EditMode and ns.EditMode.RefreshPreviews then ns.EditMode.RefreshPreviews() end
       if ns.Config and ns.Config.OnLearnedChanged then ns.Config.OnLearnedChanged() end
     end
-    ns.RequestRefresh()
-
-  elseif event == "PLAYER_TARGET_CHANGED" then
-    ResetCDMCache()
-    -- 目标切换本身仍要整轮刷新；毒药只在目标满足条件时立即重算。
-    if CheckConditions({ needTarget = "enemy" }) then
-      ns.UpdatePoisonState()
-    end
-    ns.RequestRefresh()
-
-  elseif event == "UNIT_AURA" then
-    ns.RequestRefresh()
-
-  elseif event == "UNIT_POWER_FREQUENT" then
-    if arg2 == "COMBO_POINTS" then ns.RequestRefresh() end
+    ns.Runtime:Notify()
 
   elseif event == "WEAPON_ENCHANT_CHANGED" then
     -- 主/副手涂毒等临时附魔变化；事件到达时 GetWeaponEnchantInfo 已是新值。
-    if CheckConditions({ needTarget = "enemy" }) then
-      if ns.UpdatePoisonState() then
-        ns.RequestRefresh()
-      end
-    end
+    ns.Runtime:OnWeaponChanged(nil, false)
 
   elseif event == "PLAYER_EQUIPMENT_CHANGED" then
-    local slot = arg1
-    if slot == nil or slot == INVSLOT_MAINHAND or slot == INVSLOT_OFFHAND then
-      if CheckConditions({ needTarget = "enemy" }) then
-        if ns.UpdatePoisonState() then
-          ns.RequestRefresh()
-        end
-      end
-    end
+    ns.Runtime:OnWeaponChanged(arg1, true)
 
   elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
-    ns.RequestRefresh()
-
-  elseif event == "SPELL_UPDATE_COOLDOWN" then
-    ns.UpdateCooldownGCD()
-    ns.RequestRefresh()
-
-  elseif event == "SPELL_UPDATE_USABLE"
-    or event == "ACTIONBAR_UPDATE_USABLE"
-    or event == "ACTIONBAR_UPDATE_COOLDOWN" then
-    ns.RequestRefresh()
+    ns.Runtime:OnCombatChanged()
 
   elseif event == "COOLDOWN_VIEWER_DATA_LOADED"
     or event == "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED"
     or event == "COOLDOWN_VIEWER_TABLE_HOTFIXED"
     or event == "EDIT_MODE_LAYOUTS_UPDATED" then
-    ResetCDMCache()
-    ns.RequestRefresh()
+    ns.Runtime:OnCDMChanged()
     if ns.EditMode and ns.EditMode.SyncPanel then ns.EditMode.SyncPanel() end
 
   elseif event == "PLAYER_LOGOUT" then
@@ -1099,9 +1046,6 @@ end
 function ns.RegisterAddonEvents()
   local f = ns.frame
   for _, e in ipairs(NORMAL_EVENTS) do f:RegisterEvent(e) end
-  for e, units in pairs(UNIT_EVENTS) do
-    for _, u in ipairs(units) do f:RegisterUnitEvent(e, u) end
-  end
 end
 
 --------------------------------------------------------------------------------
@@ -1110,7 +1054,6 @@ end
 
 -- 文件加载阶段只搭事件帧并注册事件；等模块文件都加载完、ADDON_LOADED 到了再初始化状态。
 function ns.InitializeAddon()
-  ns.refreshQueued = false
   if not ns.frame then ns.frame = CreateFrame("Frame") end
   ns.frame:SetScript("OnEvent", OnAddonEvent)
   ns.RegisterAddonEvents()

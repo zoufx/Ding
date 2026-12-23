@@ -58,6 +58,68 @@ ns.classRules = {
       -- 敏锐天赋「靴中剑」：节点满级时刺击才附加连击点条件。
       boot_knife = { treeID = 1111, nodeID = 105750, maxRank = 5 },
     },
+    -- 技能特殊判定的声明。通用求值器按字段读取输入并判定，新增技能复用这些条件；
+    -- 新机制才需要新增求值类型。运行层也从同一份声明推导需要订阅的输入。
+    conditions = {
+      strike_ready = {
+        talent = "boot_knife",
+        requireMaxRank = true,
+        comboMax = 3,
+      },
+      premeditation_ready = { comboMax = 3 },
+      garrote_absent = {
+        cdm = { { name = "garrote", present = false } },
+      },
+      garrote_missing = {
+        comboMax = 3,
+        cdm = { { name = "garrote", present = false } },
+      },
+      rupture_ready = {
+        comboMin = 4,
+        cdm = { { name = "rupture", present = false } },
+      },
+      slice_and_dice_missing = {
+        comboMin = 1,
+        cdm = { { name = "slice_and_dice", present = false } },
+      },
+      death_mark_ready = {
+        comboMin = 4,
+        cdm = {
+          { name = "garrote", present = true },
+          { name = "rupture", present = true },
+        },
+      },
+      poison_missing = { poison = true },
+    },
+    -- CDM 条目定义属于职业数据；Core 只提供通用的查找、读取、缓存和失效逻辑。
+    cdmAuras = {
+      garrote = {
+        cooldownID = 200242,
+        ids = { 703, 8631, 8632, 8633, 11289, 11290 },
+        unit = "target",
+      },
+      rupture = {
+        cooldownID = 200247,
+        ids = { 1943, 8639, 8640, 11273, 11274, 11275 },
+        unit = "target",
+      },
+      slice_and_dice = {
+        cooldownID = 200249,
+        ids = { 5171, 6774 },
+        unit = "player",
+      },
+    },
+    primaryCDM = "garrote",
+    -- 武器附魔 ID 不是法术 ID；tools/ids.py poison 从客户端 DB2 关系链生成。
+    poison = {
+      learnedSpell = 2842,
+      lowTimeMs = 5 * 60 * 1000,
+      lowCharges = 20,
+      enchantIDs = {
+        7, 8, 22, 23, 35, 323, 324, 325, 603, 623, 624, 625, 626, 627,
+        643, 703, 704, 705, 706, 2630, 7254, 7255, 7256, 7542, 7651,
+      },
+    },
     -- 技能按上面 ModeDefs 中最先出现的监控类型分组；多监控类型的技能归入其首个类型。
     skills = {
       strike = {

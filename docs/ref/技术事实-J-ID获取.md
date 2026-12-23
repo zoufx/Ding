@@ -80,15 +80,15 @@ SkillLineAbility(SkillLine = 40，Poisons)
 
 ## J5. 已配置 ID 的自动核对（audit）
 
-`python tools\ids.py audit --build <build>` 读取真实 `Rules.lua`（用 lupa 加载，同 run-tests 依赖）与 `Core.lua` 的常量块，以已配置 ID 为种子逐类核对、扩全：
+`python tools\ids.py audit --build <build>` 用 lupa 加载真实 `Rules.lua`（同 run-tests 依赖），读取技能配置和职业表里的毒药/CDM 种子，以已配置 ID 为种子逐类核对、扩全：
 
 | 类别 | 种子来源 | DB2 规则 | 71427 / 71542 结果 |
 |---|---|---|---|
 | 施放/冷却 `spells` | 各技能 `spells` | 同 SkillLine 同名 + `SupercedesSpell` 链 | 13 组，全部一致 |
 | `auraIDs` | 各 mode 的 `auraIDs` | J4 | 8 组，全部一致 |
 | `learnedSpell` / `texture` | 技能字段 | SpellName 存在；`SpellMisc.SpellIconFileDataID`（2842 → 136242） | 1/1 一致 |
-| `GARROTE_IDS` | `Core.lua` 常量 | 同 `spells` 等级链（SkillLine 253，Garrote 共 6 级） | 6/6 一致 |
-| `POISON_ENCHANT_IDS` | `Core.lua` 常量 | J3 的毒药关系链 | 25/25 一致 |
+| `garrote` CDM IDs | `Rules.lua` 的 `ROGUE.cdmAuras.garrote.ids` | 同 `spells` 等级链（SkillLine 253，Garrote 共 6 级） | 6/6 一致 |
+| 毒药附魔 IDs | `Rules.lua` 的 `ROGUE.poison.enchantIDs` | J3 的毒药关系链 | 25/25 一致 |
 
 - 一致时输出 `mismatches = 0`，有差异时列出 `only derived` / `only configured` 并以退出码 1 结束；只打印差异和数量，`--json` 给完整报告。
 - **CDM 的 `cooldownID = 200242` 不在 DB2 里**（下载/缓存的表都搜不到），是运行时数据：2026-12-18 build 71542 实机用 `C_CooldownViewer.GetCooldownViewerCategorySet` 枚举 53（allowUnlearned=true）/38（false）个 cooldown，并按 `spellID`/`linkedSpellIDs` 反查到 **两个**绞喉条目：

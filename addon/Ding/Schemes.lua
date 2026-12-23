@@ -74,7 +74,7 @@ end
 local function NotifySwitch()
   local E = ns.EditMode
   if E and E.OnSchemesChanged then pcall(E.OnSchemesChanged) end
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  if ns.Runtime and ns.Runtime.Notify then ns.Runtime:Notify() end
 end
 
 function S.Switch(name)

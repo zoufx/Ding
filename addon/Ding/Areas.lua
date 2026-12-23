@@ -114,7 +114,7 @@ local function Notify(action, areaId)
       ns.PrintErrorThrottled("area-change", "区域更新失败（已记录）")
     end
   end
-  if ns.RequestRefresh then ns.RequestRefresh() end
+  if ns.Runtime and ns.Runtime.Notify then ns.Runtime:Notify() end
 end
 
 function A.Create(name, areaType)
