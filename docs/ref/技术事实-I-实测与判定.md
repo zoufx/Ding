@@ -138,7 +138,8 @@
 - 涂毒触发 `UNIT_SPELLCAST_START` / `UNIT_SPELLCAST_SUCCEEDED`，`spellID` 是毒药施放法术（`11338` 速效 IV、`11355` 致命 III）；随后才有 `BAG_UPDATE*` / `ITEM_COUNT_CHANGED`。
 - **`PLAYER_EQUIPMENT_CHANGED` 不触发**，只监听装备变化会等很久。
 - 施放成功早于武器附魔数据更新（曾试监听 cast + 法术名、再加 `UNIT_INVENTORY_CHANGED`，都只是增加复杂度）。
-- **定稿**：不监控涂毒施法；保留装备变化、目标变化、`BAG_UPDATE_DELAYED`、登录/进世界；用户实机确认涂毒后 `BAG_UPDATE_DELAYED` 能触发刷新。
+- **2026-12-23 实机探针（build 1.60.1.71619）**：主手先涂、副手后涂，各触发一次 `WEAPON_ENCHANT_CHANGED`（无载荷）；事件回调内 `C_Item.GetWeaponEnchantInfo` 已读到新值（主手 `enchantID=624`、`timeLeft=1800000`、`charges=150`；副手 `627`、`1800000`、`240`）。同一时间戳 `BAG_UPDATE_DELAYED` 也触发，`UNIT_INVENTORY_CHANGED` 的 `enchantID` 已是新值但 `timeLeft=0`；`PLAYER_EQUIPMENT_CHANGED`、`WEAPON_SLOT_CHANGED` 未触发；`UNIT_SPELLCAST_SUCCEEDED` 太早仍是旧附魔。用户 `/reload` 后确认新毒药提醒行为正常。
+- **定稿（2026-12-23 更新）**：不监控涂毒施法；毒药改监听 `WEAPON_ENCHANT_CHANGED`（主副手涂毒已实机确认）；不再监听 `BAG_UPDATE_DELAYED`；保留目标变化与主副手装备变化。
 
 ### I20. 毒药读取与 `enchantID` 白名单
 

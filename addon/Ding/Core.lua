@@ -11,7 +11,7 @@ local NORMAL_EVENTS = {
   "SPELLS_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE",
   "ACTIVE_COMBAT_CONFIG_CHANGED",
   "PLAYER_EQUIPMENT_CHANGED",
-  "BAG_UPDATE_DELAYED",
+  "WEAPON_ENCHANT_CHANGED",
   "COOLDOWN_VIEWER_DATA_LOADED", "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED",
   "COOLDOWN_VIEWER_TABLE_HOTFIXED", "EDIT_MODE_LAYOUTS_UPDATED",
   "PLAYER_LOGOUT",
@@ -23,7 +23,6 @@ local UNIT_EVENTS = {
 
 ns.db = nil
 ns.poisonNeedsWarning = false
-ns.poisonDirty = false
 ns.skillLearned = {}
 
 --------------------------------------------------------------------------------
@@ -922,10 +921,6 @@ end
 
 function ns.RefreshDisplay()
   if not ns.db then return end
-  if ns.poisonDirty then
-    ns.poisonDirty = false
-    ns.UpdatePoisonState()
-  end
   local perfStart = P.active and PerfClock() or nil
   local layoutName = ns.GetActiveLayoutName()
   local areas = {}
@@ -998,7 +993,6 @@ end
 local function SyncRuntimeState()
   ns.GetCharacterDB()
   ns.RefreshLearned()
-  ns.UpdatePoisonState()
   ResetCDMCache()
   if ns.InitEditMode then ns.InitEditMode() end
   if ns.InitConfigSettings then ns.InitConfigSettings() end
@@ -1045,7 +1039,10 @@ local function OnAddonEvent(_, event, arg1, arg2)
 
   elseif event == "PLAYER_TARGET_CHANGED" then
     ResetCDMCache()
-    ns.poisonDirty = true
+    -- 目标切换本身仍要整轮刷新；毒药只在目标满足条件时立即重算。
+    if CheckConditions({ needTarget = "enemy" }) then
+      ns.UpdatePoisonState()
+    end
     ns.RequestRefresh()
 
   elseif event == "UNIT_AURA" then
@@ -1054,16 +1051,22 @@ local function OnAddonEvent(_, event, arg1, arg2)
   elseif event == "UNIT_POWER_FREQUENT" then
     if arg2 == "COMBO_POINTS" then ns.RequestRefresh() end
 
-  elseif event == "BAG_UPDATE_DELAYED" then
-    -- 物品变化合并后补查毒药；不区分是涂毒还是拾取
-    ns.poisonDirty = true
-    ns.RequestRefresh()
+  elseif event == "WEAPON_ENCHANT_CHANGED" then
+    -- 主/副手涂毒等临时附魔变化；事件到达时 GetWeaponEnchantInfo 已是新值。
+    if CheckConditions({ needTarget = "enemy" }) then
+      if ns.UpdatePoisonState() then
+        ns.RequestRefresh()
+      end
+    end
 
   elseif event == "PLAYER_EQUIPMENT_CHANGED" then
     local slot = arg1
     if slot == nil or slot == INVSLOT_MAINHAND or slot == INVSLOT_OFFHAND then
-      ns.poisonDirty = true
-      ns.RequestRefresh()
+      if CheckConditions({ needTarget = "enemy" }) then
+        if ns.UpdatePoisonState() then
+          ns.RequestRefresh()
+        end
+      end
     end
 
   elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
@@ -1108,7 +1111,6 @@ end
 -- 文件加载阶段只搭事件帧并注册事件；等模块文件都加载完、ADDON_LOADED 到了再初始化状态。
 function ns.InitializeAddon()
   ns.refreshQueued = false
-  ns.poisonDirty = false
   if not ns.frame then ns.frame = CreateFrame("Frame") end
   ns.frame:SetScript("OnEvent", OnAddonEvent)
   ns.RegisterAddonEvents()

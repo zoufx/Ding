@@ -536,35 +536,91 @@ fire("PLAYER_EQUIPMENT_CHANGED", INVSLOT_MAINHAND, true)
 advance(0.1)
 check("毒药：装备事件触发检查", NS.poisonNeedsWarning == true and contains(visibleSkills("area_2"), "poison"))
 
-UNITS = {}
-NS.RefreshDisplay()
-check("毒药：无目标隐藏", not contains(visibleSkills("area_2"), "poison"))
-
-POISON_MAIN.charges = 100
-POISON_OFF.charges = 100
-setUnit("target", "GUID-P2", "P2")
-fire("PLAYER_TARGET_CHANGED")
-advance(0.1)
-check("毒药：目标变化触发检查后隐藏", NS.poisonNeedsWarning == false)
-
-POISON_MAIN.timeLeft = 5 * 60 * 1000 - 1
-fire("BAG_UPDATE_DELAYED")
-advance(0.1)
-check("毒药：物品变化补查", NS.poisonNeedsWarning == true)
-
-local poisonChecks = 0
+local poisonChecks, refreshRequests = 0, 0
 local origPoisonCheck = NS.UpdatePoisonState
+local origRequestRefresh = NS.RequestRefresh
 NS.UpdatePoisonState = function()
   poisonChecks = poisonChecks + 1
   return origPoisonCheck()
 end
-NS.poisonDirty = false
-POISON_MAIN.timeLeft = 5 * 60 * 1000 - 1
+NS.RequestRefresh = function()
+  refreshRequests = refreshRequests + 1
+  return origRequestRefresh()
+end
+
+-- 目标不满足条件：隐藏，不检测
+UNITS = {}
+poisonChecks, refreshRequests = 0, 0
 fire("PLAYER_TARGET_CHANGED")
+advance(0.1)
+check("毒药：无目标隐藏（目标切换刷新）", not contains(visibleSkills("area_2"), "poison"))
+check("毒药：目标不合格不检测", poisonChecks == 0, poisonChecks)
+check("毒药：目标切换仍请求刷新", refreshRequests == 1, refreshRequests)
+
+-- 目标满足条件：立即检测并更新显示
+poisonChecks, refreshRequests = 0, 0
+POISON_MAIN.charges = 100
+POISON_OFF.charges = 100
+setUnit("target", "GUID-P2", "P2")
+fire("PLAYER_TARGET_CHANGED")
+check("毒药：目标切换立即检测", poisonChecks == 1, poisonChecks)
+check("毒药：目标切换仍请求刷新（合格目标）", refreshRequests == 1, refreshRequests)
+advance(0.1)
+check("毒药：目标变化触发检查后隐藏", NS.poisonNeedsWarning == false and not contains(visibleSkills("area_2"), "poison"))
+
+-- BAG_UPDATE_DELAYED 已不再注册，不再触发毒药检测与刷新
+poisonChecks, refreshRequests = 0, 0
+POISON_MAIN.timeLeft = 5 * 60 * 1000 - 1
+fire("BAG_UPDATE_DELAYED")
+advance(0.1)
+check("毒药：背包事件不再触发检测", poisonChecks == 0 and NS.poisonNeedsWarning == false,
+  tostring(poisonChecks) .. "/" .. tostring(NS.poisonNeedsWarning))
+check("毒药：背包事件不再请求刷新", refreshRequests == 0, refreshRequests)
+
+-- 涂毒（附魔变化）：目标合格时立即检测，状态变化才请求刷新
+poisonChecks, refreshRequests = 0, 0
+fire("WEAPON_ENCHANT_CHANGED")
+check("毒药：附魔变化立即检测", poisonChecks == 1, poisonChecks)
+check("毒药：附魔变化状态改变才请求刷新", refreshRequests == 1, refreshRequests)
+advance(0.1)
+check("毒药：附魔变化后更新显示", NS.poisonNeedsWarning == true and contains(visibleSkills("area_2"), "poison"))
+
+-- 目标不合格时：附魔/装备变化不检测、不刷新
+poisonChecks, refreshRequests = 0, 0
+UNITS = {}
+fire("WEAPON_ENCHANT_CHANGED")
 fire("PLAYER_EQUIPMENT_CHANGED", INVSLOT_MAINHAND, true)
 advance(0.1)
+check("毒药：目标不合格时附魔/装备变化不检测", poisonChecks == 0, poisonChecks)
+check("毒药：目标不合格时附魔/装备变化不请求刷新", refreshRequests == 0, refreshRequests)
+
+-- 重新选中合格目标：立即检测
+poisonChecks, refreshRequests = 0, 0
+setUnit("target", "GUID-P3", "P3")
+fire("PLAYER_TARGET_CHANGED")
+check("毒药：重新选中敌人立即检测", poisonChecks == 1, poisonChecks)
+advance(0.1)
+check("毒药：重新选中敌人后按检测结果显示", NS.poisonNeedsWarning == true and contains(visibleSkills("area_2"), "poison"))
+
+-- 状态没变时：装备/附魔变化不请求刷新
+poisonChecks, refreshRequests = 0, 0
+fire("PLAYER_EQUIPMENT_CHANGED", INVSLOT_MAINHAND, true)
+fire("WEAPON_ENCHANT_CHANGED")
+check("毒药：状态未变的装备/附魔变化仍立即检测", poisonChecks == 2, poisonChecks)
+check("毒药：状态未变的装备/附魔变化不请求刷新", refreshRequests == 0, refreshRequests)
+
+-- 涂上有效毒药：附魔变化 → 状态改变 → 请求刷新并隐藏
+POISON_MAIN.timeLeft = 10 * 60 * 1000
+POISON_MAIN.charges = 100
+poisonChecks, refreshRequests = 0, 0
+fire("WEAPON_ENCHANT_CHANGED")
+check("毒药：涂毒后立即检测", poisonChecks == 1, poisonChecks)
+check("毒药：涂毒后状态改变请求刷新", refreshRequests == 1, refreshRequests)
+advance(0.1)
+check("毒药：涂毒后隐藏", NS.poisonNeedsWarning == false and not contains(visibleSkills("area_2"), "poison"))
+
 NS.UpdatePoisonState = origPoisonCheck
-check("毒药：同帧多事件只重查一次", poisonChecks == 1, poisonChecks)
+NS.RequestRefresh = origRequestRefresh
 resetState()
 
 -- 8. CDM 绞喉联动
