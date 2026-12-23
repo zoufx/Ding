@@ -623,11 +623,64 @@ C_ClassTalents = {
   GetActiveConfigID = function() return 1 end,
 }
 TRAIT_RANKS = { [105750] = 0 }
+TEST_GROUP_IDS = { general = "general", assassination = 11580, combat = 11573, subtlety = 11572 }
+TRAIT_TREE_ID = 1111
+TRAIT_GROUP_DEFS = {
+  { groupID = TEST_GROUP_IDS.assassination, displayName = "奇袭", orderIndex = 0, nodes = { 9001, 9002, 9003 } },
+  { groupID = TEST_GROUP_IDS.combat, displayName = "战斗", orderIndex = 1, nodes = { 9004, 9005 } },
+  { groupID = TEST_GROUP_IDS.subtlety, displayName = "敏锐", orderIndex = 2, nodes = { 9006, 9007, 9008 } },
+}
+TRAIT_NODE_IDS = {}
+TRAIT_NODE_GROUPS = {}
+for _, def in ipairs(TRAIT_GROUP_DEFS) do
+  for _, nodeID in ipairs(def.nodes) do
+    TRAIT_NODE_IDS[#TRAIT_NODE_IDS + 1] = nodeID
+    -- 节点还带一个内部小 group，验证统计只按展示组 groupID 归类。
+    TRAIT_NODE_GROUPS[nodeID] = { def.groupID, 12700 + def.groupID }
+  end
+end
+table.sort(TRAIT_NODE_IDS)
+function ResetTalentGroupPoints()
+  for _, nodeID in ipairs(TRAIT_NODE_IDS) do TRAIT_RANKS[nodeID] = 0 end
+end
+function SetTalentGroupPoints(groupID, points)
+  for _, def in ipairs(TRAIT_GROUP_DEFS) do
+    if def.groupID == groupID then
+      for _, nodeID in ipairs(def.nodes) do TRAIT_RANKS[nodeID] = 0 end
+      TRAIT_RANKS[def.nodes[1]] = points
+      return
+    end
+  end
+end
 C_Traits = {
   GetConfigIDByTreeID = function() return nil end,
+  GetConfigInfo = function(configID)
+    if configID == 1 then
+      return { ID = configID, name = "潜行者", treeIDs = { TRAIT_TREE_ID } }
+    end
+  end,
+  GetGroupDisplayInfoByTreeID = function(treeID)
+    if treeID ~= TRAIT_TREE_ID then return nil end
+    local infos = {}
+    for i, def in ipairs(TRAIT_GROUP_DEFS) do
+      infos[i] = {
+        groupID = def.groupID,
+        treeID = TRAIT_TREE_ID,
+        skillLineID = 0,
+        orderIndex = def.orderIndex,
+        displayName = def.displayName,
+        icon = 0,
+      }
+    end
+    return infos
+  end,
+  GetTreeNodes = function(treeID)
+    if treeID ~= TRAIT_TREE_ID then return nil end
+    return TRAIT_NODE_IDS
+  end,
   GetNodeInfo = function(configID, nodeID)
     if configID == 1 then
-      return { ranksPurchased = TRAIT_RANKS[nodeID] or 0 }
+      return { ranksPurchased = TRAIT_RANKS[nodeID] or 0, groupIDs = TRAIT_NODE_GROUPS[nodeID] }
     end
   end,
 }

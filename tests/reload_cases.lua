@@ -6,12 +6,22 @@ for _, skill in ipairs(NS.Areas.Skills()) do
   for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
   if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
 end
-for _, group in ipairs(NS.GetClassRules("ROGUE").skillGroups) do
-  if group.id == "subtlety" then TRAIT_RANKS[group.talentNodeIDs[1]] = 31 end
-  if group.id == "combat" then TRAIT_RANKS[group.talentNodeIDs[1]] = 16 end
+ResetTalentGroupPoints()
+SetTalentGroupPoints(TEST_GROUP_IDS.subtlety, 31)
+SetTalentGroupPoints(TEST_GROUP_IDS.combat, 16)
+local refreshCalls = 0
+local realRefreshTalentGroupOrder = NS.Config.RefreshTalentGroupOrder
+NS.Config.RefreshTalentGroupOrder = function(...)
+  refreshCalls = refreshCalls + 1
+  return realRefreshTalentGroupOrder(...)
 end
-
 fire("ADDON_LOADED", "Ding")
+fire("PLAYER_LOGIN")
+check("重载：ADDON_LOADED / PLAYER_LOGIN 不重算技能池顺序", refreshCalls == 0)
+fire("PLAYER_ENTERING_WORLD")
+advance(0)
+NS.Config.RefreshTalentGroupOrder = realRefreshTalentGroupOrder
+check("重载：只在进入世界后重算一次技能池顺序", refreshCalls == 1)
 local C = NS.Config
 local UI = C.ui
 local E = NS.EditMode
@@ -49,9 +59,12 @@ check("重载：保存的位置直接用于代理",
 
 SlashCmdList["DING"]("")
 check("重载：/ding 仍从技能池首页打开", C.frame:IsShown() and C.view == "pool" and #UI.areaRows == 2)
-check("重载：初始加载已按当前天赋点数排好技能池顺序（敏锐→战斗→奇袭）",
-  table.concat(UI.poolGroupOrder or {}, ",") == "general,subtlety,combat,assassination",
-  table.concat(UI.poolGroupOrder or {}, ","))
+check("重载：进入世界后已按当前天赋点数排好技能池顺序（通用→敏锐→战斗→奇袭）",
+  #UI.poolGroupOrder == 4
+  and UI.poolGroupOrder[1] == TEST_GROUP_IDS.general
+  and UI.poolGroupOrder[2] == TEST_GROUP_IDS.subtlety
+  and UI.poolGroupOrder[3] == TEST_GROUP_IDS.combat
+  and UI.poolGroupOrder[4] == TEST_GROUP_IDS.assassination)
 click(UI.areaRows[2])
 check("重载：区域页恢复保存的显示顺序",
   UI.areaTitle == nil and #UI.shownTiles == 2

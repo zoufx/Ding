@@ -989,19 +989,18 @@ local function OnAddonEvent(_, event, arg1, arg2)
     ns.GetCharacterDB()
     ns.InitNativeFrames()
     SyncRuntimeState()
-    if ns.Config and ns.Config.RefreshTalentGroupOrder then ns.Config.RefreshTalentGroupOrder() end
     InstallCDMHooks()
     ns.Runtime.active = true
     ns.Runtime:Reconcile({ allowPoisonCheck = false, forceDraw = true })
 
   elseif event == "PLAYER_LOGIN" then
     SyncRuntimeState()
-    if ns.Config and ns.Config.RefreshTalentGroupOrder then ns.Config.RefreshTalentGroupOrder() end
     ns.Runtime.active = true
     ns.Runtime:Reconcile({ allowPoisonCheck = false })
 
   elseif event == "PLAYER_ENTERING_WORLD" then
     SyncRuntimeState()
+    QueueTalentGroupOrderRefresh()
     ns.Runtime.active = true
     ns.Runtime:Reconcile({ allowPoisonCheck = false })
 
@@ -1009,8 +1008,7 @@ local function OnAddonEvent(_, event, arg1, arg2)
     or event == "TRAIT_CONFIG_UPDATED"
     or event == "PLAYER_TALENT_UPDATE"
     or event == "ACTIVE_COMBAT_CONFIG_CHANGED" then
-    if event == "TRAIT_CONFIG_UPDATED"
-      or event == "ACTIVE_COMBAT_CONFIG_CHANGED" then
+    if event == "PLAYER_TALENT_UPDATE" then
       QueueTalentGroupOrderRefresh()
     end
     if ns.RefreshLearned() then

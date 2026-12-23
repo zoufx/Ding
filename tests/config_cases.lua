@@ -8,10 +8,13 @@ local LIB = E.library
 
 -- 前面的 cases.lua 会改 TRAIT_RANKS 验证技能条件；这里先清回 0 点并刷新顺序缓存，
 -- 让下面的默认分组顺序断言从同一起点开始。
-for _, group in ipairs(NS.GetClassRules("ROGUE").skillGroups) do
-  for _, nodeID in ipairs(group.talentNodeIDs or {}) do TRAIT_RANKS[nodeID] = 0 end
-end
+ResetTalentGroupPoints()
 C.RefreshTalentGroupOrder()
+
+local GROUP_GENERAL = TEST_GROUP_IDS.general
+local GROUP_ASSASSINATION = TEST_GROUP_IDS.assassination
+local GROUP_COMBAT = TEST_GROUP_IDS.combat
+local GROUP_SUBTLETY = TEST_GROUP_IDS.subtlety
 
 local function copyValue(value)
   if type(value) ~= "table" then return value end
@@ -575,11 +578,11 @@ check("配置：技能池含闷棍等职业全部预置技能",
 check("配置：技能池只读，没有点选编辑", UI.poolCells[1]:GetScript("OnClick") == nil)
 check("界面：技能池 5 列网格水平居中（左右各 15 留白），说明在内容顶部",
   UI.poolCells[1].size[2] == 58
-  and UI.poolCells[1].lastPoint.relativeTo == UI.poolGrids.general
+  and UI.poolCells[1].lastPoint.relativeTo == UI.poolGrids[GROUP_GENERAL]
   and UI.poolCells[1].lastPoint.x == 0 and UI.poolCells[1].lastPoint.y == 0
   and UI.poolCells[5].lastPoint.x == 4 * 46
-  and UI.poolGrids.general.lastPoint.x == 15
-  and UI.poolGrids.general.lastPoint.x + UI.poolCells[5].lastPoint.x + 38 == 252 - 15
+  and UI.poolGrids[GROUP_GENERAL].lastPoint.x == 15
+  and UI.poolGrids[GROUP_GENERAL].lastPoint.x + UI.poolCells[5].lastPoint.x + 38 == 252 - 15
   and UI.poolCells[6].lastPoint.x == 0 and UI.poolCells[6].lastPoint.y == -58
   and UI.poolDescription
   and UI.poolDescription:GetText()
@@ -625,29 +628,38 @@ check("界面：滚动位置复位后滑块回到顶端", THIN:GetValue() == 0)
 
 -- 1a. 首页按通用 / 奇袭 / 战斗 / 敏锐四组展示：归属数据、原生可折叠标题、组内归属顺序与空组槽位。
 local EXPECTED_SKILL_GROUPS = {
-  general = { "slice_and_dice", "strike", "kidney_shot", "evasion", "sprint", "sap", "gouge", "blind", "cheap_shot", "poison" },
-  assassination = { "cold_blood", "poison_needle" },
-  combat = { "riposte" },
-  subtlety = { "garrote", "rupture", "ghostly_strike", "premeditation", "death_mark" },
+  [GROUP_GENERAL] = { "slice_and_dice", "strike", "kidney_shot", "evasion", "sprint", "sap", "gouge", "blind", "cheap_shot", "poison" },
+  [GROUP_ASSASSINATION] = { "cold_blood", "poison_needle" },
+  [GROUP_COMBAT] = { "riposte" },
+  [GROUP_SUBTLETY] = { "garrote", "rupture", "ghostly_strike", "premeditation", "death_mark" },
 }
 local ROGUE_RULES = NS.GetClassRules("ROGUE")
-local ROGUE_GROUPS = ROGUE_RULES and ROGUE_RULES.skillGroups or {}
-check("规则：职业表统一收纳技能、分组与天赋，旧顶层技能池/分组变量已删除",
-  ROGUE_RULES ~= nil and ROGUE_RULES.skills ~= nil and ROGUE_RULES.skillGroups ~= nil
+local ROGUE_GROUPS = {
+  { id = GROUP_GENERAL, label = "通用" },
+  { id = GROUP_ASSASSINATION, label = "奇袭" },
+  { id = GROUP_COMBAT, label = "战斗" },
+  { id = GROUP_SUBTLETY, label = "敏锐" },
+}
+check("规则：职业表只留技能与天赋，skillGroups/talentNodeIDs 已删除，技能 group 用天赋组 ID",
+  ROGUE_RULES ~= nil and ROGUE_RULES.skills ~= nil and ROGUE_RULES.skillGroups == nil
   and ROGUE_RULES.talents ~= nil
   and NS.skillPool == nil and NS.skillGroupOrder == nil and NS.skillGroupLabel == nil
   and NS.typeOrder == nil and NS.modeOrder == nil
-  and NS.Mode ~= nil and NS.AreaType ~= nil and NS.areaTypes ~= nil)
+  and NS.Mode ~= nil and NS.AreaType ~= nil and NS.areaTypes ~= nil
+  and NS.GetSkill("cold_blood").group == GROUP_ASSASSINATION
+  and NS.GetSkill("riposte").group == GROUP_COMBAT
+  and NS.GetSkill("garrote").group == GROUP_SUBTLETY
+  and NS.GetSkill("strike").group == GROUP_GENERAL)
 check("天赋：靴中剑数据归在 ROGUE.talents 下（树 1111、节点 105750、满级 5）",
   ROGUE_RULES.talents.boot_knife.treeID == 1111
   and ROGUE_RULES.talents.boot_knife.nodeID == 105750
   and ROGUE_RULES.talents.boot_knife.maxRank == 5)
-check("分组：组顺序与标签为通用、奇袭、战斗、敏锐",
-  #ROGUE_GROUPS == 4
-  and ROGUE_GROUPS[1].id == "general" and ROGUE_GROUPS[1].label == "通用"
-  and ROGUE_GROUPS[2].id == "assassination" and ROGUE_GROUPS[2].label == "奇袭"
-  and ROGUE_GROUPS[3].id == "combat" and ROGUE_GROUPS[3].label == "战斗"
-  and ROGUE_GROUPS[4].id == "subtlety" and ROGUE_GROUPS[4].label == "敏锐")
+check("分组：顺序与标签来自 API 天赋组信息（通用固定第一 + 奇袭、战斗、敏锐）",
+  #UI.poolGroupOrder == 4
+  and UI.poolGroupOrder[1] == GROUP_GENERAL and UI.poolHeaders[GROUP_GENERAL].headerText == "通用"
+  and UI.poolGroupOrder[2] == GROUP_ASSASSINATION and UI.poolHeaders[GROUP_ASSASSINATION].headerText == "奇袭"
+  and UI.poolGroupOrder[3] == GROUP_COMBAT and UI.poolHeaders[GROUP_COMBAT].headerText == "战斗"
+  and UI.poolGroupOrder[4] == GROUP_SUBTLETY and UI.poolHeaders[GROUP_SUBTLETY].headerText == "敏锐")
 local groupMismatch, groupedTotal = {}, 0
 for groupId, expectedIds in pairs(EXPECTED_SKILL_GROUPS) do
   local actual = {}
@@ -737,64 +749,64 @@ check("首页分组：四组标题都是同一套原生可折叠标题栏、默�
   poolHeadersOk and #UI.poolCells == 18)
 check("首页分组：每组网格 5 列（左留白 15），高度按行数；格子按 Rules 的 order 归属顺序排列",
   poolLayoutOk
-  and #skillsOfGroup("general") == 10 and #skillsOfGroup("assassination") == 2
-  and #skillsOfGroup("combat") == 1 and #skillsOfGroup("subtlety") == 5
+  and #skillsOfGroup(GROUP_GENERAL) == 10 and #skillsOfGroup(GROUP_ASSASSINATION) == 2
+  and #skillsOfGroup(GROUP_COMBAT) == 1 and #skillsOfGroup(GROUP_SUBTLETY) == 5
   and poolCell("slice_and_dice") ~= nil and next(UI.poolEmptySlots) == nil)
 check("首页分组：18 个图标按 通用→奇袭→战斗→敏锐 的组顺序排列",
   poolOrderOk and #orderedCells == 18 and #UI.poolCells == 18)
 
 -- 折叠：点击标题只收起该组图标，组间锚点和滚动内容高度随展开/收起变化；状态只记在本次会话。
-click(UI.poolHeaders.assassination)
+click(UI.poolHeaders[GROUP_ASSASSINATION])
 check("折叠：点击奇袭标题收起该组，箭头/网格/状态同步，不改变技能归属",
-  C.poolCollapsed.assassination == true and NS.GetCharacterDB().poolCollapsed == nil
-  and UI.poolHeaders.assassination.collapsed == true
-  and UI.poolHeaders.assassination.Right.atlas == "Options_ListExpand_Right"
-  and UI.poolGrids.assassination:IsShown() == false
+  C.poolCollapsed[GROUP_ASSASSINATION] == true and NS.GetCharacterDB().poolCollapsed == nil
+  and UI.poolHeaders[GROUP_ASSASSINATION].collapsed == true
+  and UI.poolHeaders[GROUP_ASSASSINATION].Right.atlas == "Options_ListExpand_Right"
+  and UI.poolGrids[GROUP_ASSASSINATION]:IsShown() == false
   and #UI.poolCells == 16 and poolCell("cold_blood") == nil and poolCell("poison_needle") == nil
-  and NS.GetSkill("cold_blood").group == "assassination")
+  and NS.GetSkill("cold_blood").group == GROUP_ASSASSINATION)
 check("折叠：收起后下一个标题紧接前一个标题下方，滚动内容高度随之上移",
-  UI.poolHeaders.combat.lastPoint.relativeTo == UI.poolHeaders.assassination
-  and UI.poolHeaders.combat.lastPoint.relativePoint == "BOTTOMLEFT"
-  and UI.poolHeaders.combat.lastPoint.x == 0 and UI.poolHeaders.combat.lastPoint.y == -16
-  and UI.poolHeaders.subtlety.lastPoint.relativeTo == UI.poolGrids.combat
+  UI.poolHeaders[GROUP_COMBAT].lastPoint.relativeTo == UI.poolHeaders[GROUP_ASSASSINATION]
+  and UI.poolHeaders[GROUP_COMBAT].lastPoint.relativePoint == "BOTTOMLEFT"
+  and UI.poolHeaders[GROUP_COMBAT].lastPoint.x == 0 and UI.poolHeaders[GROUP_COMBAT].lastPoint.y == -16
+  and UI.poolHeaders[GROUP_SUBTLETY].lastPoint.relativeTo == UI.poolGrids[GROUP_COMBAT]
   and UI.poolDescription.lastPoint.y == -2
   and UI.rightContent.size[2] == 479 and UI.rightScrollBar:IsShown() == true)
 C.Refresh()
 check("折叠：本次会话内刷新后奇袭仍保持收起，标题仍是原生折叠箭头",
-  C.poolCollapsed.assassination == true and UI.poolHeaders.assassination.collapsed == true
-  and UI.poolHeaders.assassination.Right.atlas == "Options_ListExpand_Right"
-  and UI.poolGrids.assassination:IsShown() == false and #UI.poolCells == 16)
-click(UI.poolHeaders.assassination)
+  C.poolCollapsed[GROUP_ASSASSINATION] == true and UI.poolHeaders[GROUP_ASSASSINATION].collapsed == true
+  and UI.poolHeaders[GROUP_ASSASSINATION].Right.atlas == "Options_ListExpand_Right"
+  and UI.poolGrids[GROUP_ASSASSINATION]:IsShown() == false and #UI.poolCells == 16)
+click(UI.poolHeaders[GROUP_ASSASSINATION])
 check("折叠：再次点击展开奇袭，恢复 18 个图标与原布局",
-  C.poolCollapsed.assassination == nil and UI.poolHeaders.assassination.collapsed == false
-  and UI.poolHeaders.assassination.Right.atlas == "Options_ListExpand_Right_Expanded"
-  and UI.poolGrids.assassination:IsShown() == true and #UI.poolCells == 18
+  C.poolCollapsed[GROUP_ASSASSINATION] == nil and UI.poolHeaders[GROUP_ASSASSINATION].collapsed == false
+  and UI.poolHeaders[GROUP_ASSASSINATION].Right.atlas == "Options_ListExpand_Right_Expanded"
+  and UI.poolGrids[GROUP_ASSASSINATION]:IsShown() == true and #UI.poolCells == 18
   and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554)
-click(UI.poolHeaders.general)
+click(UI.poolHeaders[GROUP_GENERAL])
 check("折叠：收起第一组通用后，奇袭标题紧接通用标题下方（16 间距）且通用图标隐藏",
-  C.poolCollapsed.general == true and UI.poolHeaders.general.collapsed == true
-  and UI.poolGrids.general:IsShown() == false and #UI.poolCells == 8
-  and UI.poolHeaders.assassination.lastPoint.relativeTo == UI.poolHeaders.general
-  and UI.poolHeaders.assassination.lastPoint.relativePoint == "BOTTOMLEFT"
-  and UI.poolHeaders.assassination.lastPoint.x == 0
-  and UI.poolHeaders.assassination.lastPoint.y == -16
+  C.poolCollapsed[GROUP_GENERAL] == true and UI.poolHeaders[GROUP_GENERAL].collapsed == true
+  and UI.poolGrids[GROUP_GENERAL]:IsShown() == false and #UI.poolCells == 8
+  and UI.poolHeaders[GROUP_ASSASSINATION].lastPoint.relativeTo == UI.poolHeaders[GROUP_GENERAL]
+  and UI.poolHeaders[GROUP_ASSASSINATION].lastPoint.relativePoint == "BOTTOMLEFT"
+  and UI.poolHeaders[GROUP_ASSASSINATION].lastPoint.x == 0
+  and UI.poolHeaders[GROUP_ASSASSINATION].lastPoint.y == -16
   and UI.rightContent.size[2] == 430 and UI.rightScrollBar:IsShown() == false)
-click(UI.poolHeaders.general)
+click(UI.poolHeaders[GROUP_GENERAL])
 check("折叠：再次点击展开通用，四组全部展开且布局恢复",
-  C.poolCollapsed.general == nil and UI.poolHeaders.general.collapsed == false
-  and UI.poolGrids.general:IsShown() == true and #UI.poolCells == 18
+  C.poolCollapsed[GROUP_GENERAL] == nil and UI.poolHeaders[GROUP_GENERAL].collapsed == false
+  and UI.poolGrids[GROUP_GENERAL]:IsShown() == true and #UI.poolCells == 18
   and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554
   and UI.rightScrollBar:IsShown() == true)
 
 -- 空组：临时把还击从战斗组拿走，验证没有技能时仍显示战斗标题栏、展开为空槽位。
 local riposteSkill = NS.GetSkill("riposte")
-riposteSkill.group = "general"
+riposteSkill.group = GROUP_GENERAL
 C.Refresh()
-local emptyCombat = UI.poolEmptySlots.combat
+local emptyCombat = UI.poolEmptySlots[GROUP_COMBAT]
 check("空组：战斗组没有技能时仍显示标题栏，展开时放一枚原生 cdm-empty 空槽位",
-  UI.poolHeaders.combat.headerText == "战斗" and UI.poolHeaders.combat.collapsed == false
-  and UI.poolGrids.combat:IsShown() == true and UI.poolGrids.combat.size[2] == 44
-  and emptyCombat ~= nil and emptyCombat._empty == true and emptyCombat.parent == UI.poolGrids.combat
+  UI.poolHeaders[GROUP_COMBAT].headerText == "战斗" and UI.poolHeaders[GROUP_COMBAT].collapsed == false
+  and UI.poolGrids[GROUP_COMBAT]:IsShown() == true and UI.poolGrids[GROUP_COMBAT].size[2] == 44
+  and emptyCombat ~= nil and emptyCombat._empty == true and emptyCombat.parent == UI.poolGrids[GROUP_COMBAT]
   and emptyCombat._icon.atlas == "cdm-empty"
   and emptyCombat._highlight.texture == "Interface\\Buttons\\ButtonHilight-Square"
   and emptyCombat.size[1] == 38 and emptyCombat.size[2] == 38
@@ -804,20 +816,20 @@ check("空组：战斗组没有技能时仍显示标题栏，展开时放一枚�
   and emptyCombat.scripts.OnClick == nil and emptyCombat.scripts.OnMouseUp == nil
   and emptyCombat.scripts.OnDragStart == nil
   and #UI.poolCells == 18 and poolCell("riposte") ~= nil and countKeys(UI.poolEmptySlots) == 1)
-click(UI.poolHeaders.combat)
+click(UI.poolHeaders[GROUP_COMBAT])
 check("空组：空组也可收起，收起时箭头切换、网格与空槽位隐藏",
-  C.poolCollapsed.combat == true and UI.poolHeaders.combat.collapsed == true
-  and UI.poolHeaders.combat.Right.atlas == "Options_ListExpand_Right"
-  and UI.poolGrids.combat:IsShown() == false and UI.poolEmptySlots.combat == nil)
-click(UI.poolHeaders.combat)
+  C.poolCollapsed[GROUP_COMBAT] == true and UI.poolHeaders[GROUP_COMBAT].collapsed == true
+  and UI.poolHeaders[GROUP_COMBAT].Right.atlas == "Options_ListExpand_Right"
+  and UI.poolGrids[GROUP_COMBAT]:IsShown() == false and UI.poolEmptySlots[GROUP_COMBAT] == nil)
+click(UI.poolHeaders[GROUP_COMBAT])
 check("空组：再次展开恢复空槽位",
-  C.poolCollapsed.combat == nil and UI.poolHeaders.combat.collapsed == false
-  and UI.poolGrids.combat:IsShown() == true and UI.poolEmptySlots.combat ~= nil
-  and UI.poolEmptySlots.combat._empty == true and UI.poolEmptySlots.combat._icon.atlas == "cdm-empty")
-riposteSkill.group = "combat"
+  C.poolCollapsed[GROUP_COMBAT] == nil and UI.poolHeaders[GROUP_COMBAT].collapsed == false
+  and UI.poolGrids[GROUP_COMBAT]:IsShown() == true and UI.poolEmptySlots[GROUP_COMBAT] ~= nil
+  and UI.poolEmptySlots[GROUP_COMBAT]._empty == true and UI.poolEmptySlots[GROUP_COMBAT]._icon.atlas == "cdm-empty")
+riposteSkill.group = GROUP_COMBAT
 C.Refresh()
 check("空组：还击恢复战斗组后重新显示图标、空槽位消失",
-  poolCell("riposte") ~= nil and UI.poolEmptySlots.combat == nil and #UI.poolCells == 18
+  poolCell("riposte") ~= nil and UI.poolEmptySlots[GROUP_COMBAT] == nil and #UI.poolCells == 18
   and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554)
 
 local ghostCell = poolCell("ghostly_strike")
@@ -1932,54 +1944,47 @@ check("界面：不显示区恢复可选技能后空槽位消失",
   #UI.hiddenTiles > 0 and UI.hiddenEmptySlot == nil)
 C.Close()
 
--- 14. 技能池分组顺序：按当前激活天赋配置三块已投点数倒序；同分按左→中→右（奇袭→战斗→敏锐）。
-local orderRules = NS.GetClassRules("ROGUE").skillGroups
-local function resetTalentRanks()
-  for _, group in ipairs(orderRules) do
-    for _, nodeID in ipairs(group.talentNodeIDs or {}) do TRAIT_RANKS[nodeID] = 0 end
-  end
-end
-local function setTalentGroupPoints(groupId, points)
-  for _, group in ipairs(orderRules) do
-    if group.id == groupId then
-      local nodeID = group.talentNodeIDs and group.talentNodeIDs[1]
-      if nodeID then TRAIT_RANKS[nodeID] = points end
-      return
-    end
-  end
-end
+-- 14. 技能池分组顺序：从当前激活天赋配置的组信息与节点 groupIDs 统计点数，按点数倒序；
+--     同分按 API orderIndex（奇袭→战斗→敏锐）。顺序重算只接 PLAYER_ENTERING_WORLD 和 PLAYER_TALENT_UPDATE。
 local function poolGroupOrderText()
-  return table.concat(UI.poolGroupOrder or {}, ",")
-end
-local seenTalentNodes, totalTalentNodes = {}, 0
-local nodeCounts = {}
-for _, group in ipairs(orderRules) do
-  local nodes = group.talentNodeIDs
-  if nodes then nodeCounts[#nodeCounts + 1] = #nodes end
-  for _, nodeID in ipairs(nodes or {}) do
-    if seenTalentNodes[nodeID] then totalTalentNodes = -999 end
-    seenTalentNodes[nodeID] = true
-    totalTalentNodes = totalTalentNodes + 1
+  local names = {}
+  for i, groupId in ipairs(UI.poolGroupOrder or {}) do
+    if groupId == GROUP_GENERAL then names[i] = "general"
+    elseif groupId == GROUP_ASSASSINATION then names[i] = "assassination"
+    elseif groupId == GROUP_COMBAT then names[i] = "combat"
+    elseif groupId == GROUP_SUBTLETY then names[i] = "subtlety"
+    else names[i] = tostring(groupId) end
   end
+  return table.concat(names, ",")
 end
-check("天赋排序：三块天赋节点映射为 奇袭17 / 战斗19 / 敏锐18，共54个且无重复",
-  nodeCounts[1] == 17 and nodeCounts[2] == 19 and nodeCounts[3] == 18 and totalTalentNodes == 54)
 
-resetTalentRanks()
+ResetTalentGroupPoints()
 C.RefreshTalentGroupOrder()
 C.Open()
-check("天赋排序：全 0 点时按左中右排 通用→奇袭→战斗→敏锐",
+check("天赋排序：全 0 点时按 API 原始顺序排 通用→奇袭→战斗→敏锐",
   poolGroupOrderText() == "general,assassination,combat,subtlety")
+check("天赋排序：标题文案来自 API displayName，通用固定第一",
+  UI.poolHeaders[GROUP_ASSASSINATION].headerText == "奇袭"
+  and UI.poolHeaders[GROUP_COMBAT].headerText == "战斗"
+  and UI.poolHeaders[GROUP_SUBTLETY].headerText == "敏锐"
+  and UI.poolHeaders[GROUP_GENERAL].headerText == "通用"
+  and UI.poolGroupOrder[1] == GROUP_GENERAL)
 
-setTalentGroupPoints("combat", 16)
-setTalentGroupPoints("subtlety", 31)
+SetTalentGroupPoints(GROUP_COMBAT, 16)
+SetTalentGroupPoints(GROUP_SUBTLETY, 31)
 C.Refresh()
 check("天赋排序：打开窗口和普通 Refresh 不重算点数（仍用旧缓存顺序）",
   poolGroupOrderText() == "general,assassination,combat,subtlety")
 
 fire("TRAIT_CONFIG_UPDATED")
 advance(0)
-check("天赋排序：天赋变化后按投入点数倒序重排为 通用→敏锐→战斗→奇袭",
+fire("ACTIVE_COMBAT_CONFIG_CHANGED")
+advance(0)
+check("天赋排序：TRAIT_CONFIG_UPDATED / ACTIVE_COMBAT_CONFIG_CHANGED 不再触发顺序重算",
+  poolGroupOrderText() == "general,assassination,combat,subtlety")
+fire("PLAYER_TALENT_UPDATE")
+advance(0)
+check("天赋排序：PLAYER_TALENT_UPDATE 后按投入点数倒序重排为 通用→敏锐→战斗→奇袭",
   poolGroupOrderText() == "general,subtlety,combat,assassination")
 
 local talentDescBefore = UI.poolDescription
@@ -1990,50 +1995,72 @@ C.RefreshTalentGroupOrder = function(...)
   talentOrderCalls = talentOrderCalls + 1
   return realRefreshTalentOrder(...)
 end
-fire("TRAIT_CONFIG_UPDATED")
 fire("PLAYER_TALENT_UPDATE")
+fire("PLAYER_TALENT_UPDATE")
+fire("PLAYER_ENTERING_WORLD")
+fire("PLAYER_TALENT_UPDATE")
+fire("TRAIT_CONFIG_UPDATED")
 fire("ACTIVE_COMBAT_CONFIG_CHANGED")
+fire("SPELLS_CHANGED")
 advance(0)
 C.RefreshTalentGroupOrder = realRefreshTalentOrder
-check("天赋排序：同一轮多个天赋事件只合并重算一次；顺序没变不重建界面、滚动位置保留",
+check("天赋排序：同帧 PLAYER_TALENT_UPDATE / PLAYER_ENTERING_WORLD 合并重算一次；顺序没变不重建界面、滚动位置保留",
   talentOrderCalls == 1 and UI.poolDescription == talentDescBefore
   and UI.rightScroll:GetVerticalScroll() == 40)
 
-setTalentGroupPoints("subtlety", 0)
-setTalentGroupPoints("assassination", 10)
-setTalentGroupPoints("combat", 20)
-fire("PLAYER_TALENT_UPDATE")
-advance(0)
-check("天赋排序：PLAYER_TALENT_UPDATE 不触发顺序重算，仍用旧缓存",
-  poolGroupOrderText() == "general,subtlety,combat,assassination")
-fire("ACTIVE_COMBAT_CONFIG_CHANGED")
-advance(0)
-check("天赋排序：切换天赋配置事件后按新点数重排 通用→战斗→奇袭→敏锐",
-  poolGroupOrderText() == "general,combat,assassination,subtlety")
-
-setTalentGroupPoints("assassination", 10)
-setTalentGroupPoints("combat", 10)
-setTalentGroupPoints("subtlety", 10)
+SetTalentGroupPoints(GROUP_SUBTLETY, 0)
+SetTalentGroupPoints(GROUP_ASSASSINATION, 10)
+SetTalentGroupPoints(GROUP_COMBAT, 20)
 fire("TRAIT_CONFIG_UPDATED")
 advance(0)
-check("天赋排序：三块同分时按左中右 奇袭→战斗→敏锐",
-  poolGroupOrderText() == "general,assassination,combat,subtlety")
-
-setTalentGroupPoints("assassination", 0)
-setTalentGroupPoints("combat", 0)
-setTalentGroupPoints("subtlety", 31)
+fire("ACTIVE_COMBAT_CONFIG_CHANGED")
+advance(0)
 fire("SPELLS_CHANGED")
 advance(0)
-check("天赋排序：SPELLS_CHANGED 不重算顺序，仍为同分时的左中右顺序",
+check("天赋排序：其余天赋/技能事件不触发顺序重算，仍用旧缓存",
+  poolGroupOrderText() == "general,subtlety,combat,assassination")
+fire("PLAYER_TALENT_UPDATE")
+advance(0)
+check("天赋排序：PLAYER_TALENT_UPDATE 后按新点数重排 通用→战斗→奇袭→敏锐",
+  poolGroupOrderText() == "general,combat,assassination,subtlety")
+
+SetTalentGroupPoints(GROUP_ASSASSINATION, 10)
+SetTalentGroupPoints(GROUP_COMBAT, 10)
+SetTalentGroupPoints(GROUP_SUBTLETY, 10)
+fire("PLAYER_TALENT_UPDATE")
+advance(0)
+check("天赋排序：三块同分时按 API orderIndex 奇袭→战斗→敏锐",
+  poolGroupOrderText() == "general,assassination,combat,subtlety")
+
+local tieOrder = poolGroupOrderText()
+local realGetGroupDisplayInfo = C_Traits.GetGroupDisplayInfoByTreeID
+C_Traits.GetGroupDisplayInfoByTreeID = function() return nil end
+local failedChange = C.RefreshTalentGroupOrder()
+C_Traits.GetGroupDisplayInfoByTreeID = realGetGroupDisplayInfo
+check("天赋排序：组信息 API 读不到时返回 false、保留旧排序",
+  failedChange == false and poolGroupOrderText() == tieOrder)
+local realGetNodeInfo = C_Traits.GetNodeInfo
+C_Traits.GetNodeInfo = function() error("blocked") end
+failedChange = C.RefreshTalentGroupOrder()
+C_Traits.GetNodeInfo = realGetNodeInfo
+check("天赋排序：节点 API 报错时返回 false、保留旧排序",
+  failedChange == false and poolGroupOrderText() == tieOrder)
+
+SetTalentGroupPoints(GROUP_ASSASSINATION, 0)
+SetTalentGroupPoints(GROUP_COMBAT, 0)
+SetTalentGroupPoints(GROUP_SUBTLETY, 31)
+fire("SPELLS_CHANGED")
+advance(0)
+check("天赋排序：SPELLS_CHANGED 不重算顺序，仍为同分时的奇袭→战斗→敏锐顺序",
   poolGroupOrderText() == "general,assassination,combat,subtlety")
 
 C.Close()
-fire("ACTIVE_COMBAT_CONFIG_CHANGED")
+fire("PLAYER_TALENT_UPDATE")
 advance(0)
 C.Open()
-check("天赋排序：窗口关闭时天赋变化只更新缓存，重开直接显示新顺序",
+check("天赋排序：窗口关闭时 PLAYER_TALENT_UPDATE 只更新缓存，重开直接显示新顺序",
   poolGroupOrderText() == "general,subtlety,assassination,combat", poolGroupOrderText())
 
 C.Close()
-resetTalentRanks()
+ResetTalentGroupPoints()
 C.RefreshTalentGroupOrder()

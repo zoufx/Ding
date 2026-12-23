@@ -448,6 +448,8 @@ local function TogglePoolGroup(groupId)
   Refresh()
 end
 
+local GENERAL_GROUP_ID = "general"
+local GENERAL_GROUP_LABEL = "通用"
 local skillGroupOrder
 
 local function IsSecretTalentValue(value)
@@ -456,50 +458,81 @@ local function IsSecretTalentValue(value)
   return not ok or secret == true
 end
 
-local function ReadTalentNodeRank(configID, nodeID)
-  if type(C_Traits) ~= "table" or type(C_Traits.GetNodeInfo) ~= "function" then return nil end
-  local ok, info = pcall(C_Traits.GetNodeInfo, configID, nodeID)
-  if not ok or type(info) ~= "table" then return nil end
-  local okRank, rank = pcall(function() return info.ranksPurchased end)
-  if not okRank or type(rank) ~= "number" or IsSecretTalentValue(rank) then return nil end
-  return rank
+-- 天赋组、组名和点数都从当前激活配置读取；任一步读不到就返回 nil，保留上次排序。
+local function ReadTalentGroups()
+  if type(C_ClassTalents) ~= "table" or type(C_ClassTalents.GetActiveConfigID) ~= "function" then return nil end
+  if type(C_Traits) ~= "table" then return nil end
+  local okID, configID = pcall(C_ClassTalents.GetActiveConfigID)
+  if not okID or type(configID) ~= "number" or configID == 0 or IsSecretTalentValue(configID) then return nil end
+  local okInfo, configInfo = pcall(C_Traits.GetConfigInfo, configID)
+  if not okInfo or type(configInfo) ~= "table" or type(configInfo.treeIDs) ~= "table" then return nil end
+
+  local groups, byID = {}, {}
+  for _, treeID in ipairs(configInfo.treeIDs) do
+    local okDisplay, displayInfos = pcall(C_Traits.GetGroupDisplayInfoByTreeID, treeID)
+    if not okDisplay or type(displayInfos) ~= "table" then return nil end
+    for _, info in ipairs(displayInfos) do
+      local id, label = info.groupID, info.displayName
+      if type(id) ~= "number" or type(label) ~= "string"
+          or IsSecretTalentValue(id) or IsSecretTalentValue(label) or byID[id] then return nil end
+      local group = {
+        id = id,
+        label = label,
+        orderIndex = type(info.orderIndex) == "number" and info.orderIndex or #groups + 1,
+        points = 0,
+        baseIndex = #groups + 1,
+      }
+      groups[#groups + 1] = group
+      byID[id] = group
+    end
+
+    local okNodes, nodeIDs = pcall(C_Traits.GetTreeNodes, treeID)
+    if not okNodes or type(nodeIDs) ~= "table" then return nil end
+    for _, nodeID in ipairs(nodeIDs) do
+      local okNode, nodeInfo = pcall(C_Traits.GetNodeInfo, configID, nodeID)
+      if not okNode or type(nodeInfo) ~= "table" then return nil end
+      local rank = nodeInfo.ranksPurchased
+      if type(rank) ~= "number" or IsSecretTalentValue(rank) then return nil end
+      if type(nodeInfo.groupIDs) ~= "table" then return nil end
+      for _, groupID in ipairs(nodeInfo.groupIDs) do
+        local group = byID[groupID]
+        if group then
+          group.points = group.points + rank
+          break
+        end
+      end
+    end
+  end
+  if #groups == 0 then return nil end
+  return groups
 end
 
 local function ComputeSkillGroupOrder()
-  local class = ns.GetClassRules and ns.GetClassRules() or nil
-  local source = class and class.skillGroups or {}
-  local configID
-  if type(C_ClassTalents) == "table" and type(C_ClassTalents.GetActiveConfigID) == "function" then
-    local ok, value = pcall(C_ClassTalents.GetActiveConfigID)
-    if ok and type(value) == "number" and value ~= 0 and not IsSecretTalentValue(value) then
-      configID = value
-    end
-  end
-  local entries = {}
-  for i, group in ipairs(source) do
-    local points = 0
-    if group.id ~= "general" and configID then
-      for _, nodeID in ipairs(group.talentNodeIDs or {}) do
-        local rank = ReadTalentNodeRank(configID, nodeID)
-        if rank then points = points + rank end
-      end
-    end
-    entries[i] = { group = group, index = i, points = points }
-  end
-  table.sort(entries, function(a, b)
-    local aGeneral, bGeneral = a.group.id == "general", b.group.id == "general"
-    if aGeneral ~= bGeneral then return aGeneral end
+  local groups = ReadTalentGroups()
+  if not groups then return nil end
+  table.sort(groups, function(a, b)
     if a.points ~= b.points then return a.points > b.points end
-    return a.index < b.index
+    if a.orderIndex ~= b.orderIndex then return a.orderIndex < b.orderIndex end
+    return a.baseIndex < b.baseIndex
   end)
-  local order = {}
-  for i, entry in ipairs(entries) do order[i] = entry.group end
+  local order = {
+    { id = GENERAL_GROUP_ID, label = GENERAL_GROUP_LABEL, points = 0, order = 1 },
+  }
+  for i, group in ipairs(groups) do
+    order[#order + 1] = {
+      id = group.id,
+      label = group.label,
+      points = group.points,
+      order = i + 1,
+    }
+  end
   return order
 end
 
--- 只由 Core 在初始加载和天赋变化时调用；打开窗口、切页和普通刷新都只读缓存。
+-- 只由 Core 在进入世界和 PLAYER_TALENT_UPDATE 时调用；打开窗口、切页和普通刷新都只读缓存。
 function C.RefreshTalentGroupOrder()
-  local order = ComputeSkillGroupOrder()
+  local ok, order = pcall(ComputeSkillGroupOrder)
+  if not ok or type(order) ~= "table" then return false end
   local previous = skillGroupOrder
   local changed = previous == nil or #previous ~= #order
   if not changed then
@@ -537,12 +570,16 @@ local function BuildSkillPool()
   ui.poolDivider = divider
 
   local cellW, cellH, cols = ICON_CELL_W, POOL_CELL_H, ICON_COLS
-  local class = ns.GetClassRules and ns.GetClassRules() or nil
-  local groups = skillGroupOrder or (class and class.skillGroups) or {}
+  local groups = skillGroupOrder
+  local fallbackToGeneral = groups == nil
+  if fallbackToGeneral then
+    groups = { { id = GENERAL_GROUP_ID, label = GENERAL_GROUP_LABEL } }
+  end
   local skillsByGroup = {}
   for _, group in ipairs(groups) do skillsByGroup[group.id] = {} end
   for _, skill in ipairs(A.Skills()) do
-    local list = skillsByGroup[skill.group]
+    local groupId = fallbackToGeneral and GENERAL_GROUP_ID or skill.group
+    local list = skillsByGroup[groupId]
     if list then list[#list + 1] = skill end
   end
   -- 首页按技能归属时确定的组内顺序（Rules 的 order）；区域管理页仍用 A.Skills() 的名称排序。

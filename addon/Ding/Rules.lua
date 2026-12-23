@@ -29,31 +29,6 @@ end
 -- 职业技能与天赋的静态规则统一按职业 token 收纳；职业无关的枚举留在外面。
 ns.classRules = {
   ROGUE = {
-    skillGroups = {
-      { id = "general", label = "通用" },
-      {
-        id = "assassination", label = "奇袭",
-        talentNodeIDs = {
-          105742, 105721, 105720, 105714, 113633, 105723, 105717, 105718, 105715,
-          105712, 105709, 105722, 105716, 105713, 105711, 105710, 105739,
-        },
-      },
-      {
-        id = "combat", label = "战斗",
-        talentNodeIDs = {
-          105708, 105719, 105736, 105733, 113635, 105741, 105738, 105735, 108100,
-          105728, 105724, 113398, 105737, 105726, 105727, 105740, 105732, 105759,
-          105730,
-        },
-      },
-      {
-        id = "subtlety", label = "敏锐",
-        talentNodeIDs = {
-          105751, 105745, 105755, 105753, 105747, 105761, 105756, 105743, 105754,
-          105746, 110866, 105760, 105749, 105752, 105748, 105750, 105757, 110867,
-        },
-      },
-    },
     talents = {
       -- 敏锐天赋「靴中剑」：节点满级时刺击才附加连击点条件。
       boot_knife = { treeID = 1111, nodeID = 105750, maxRank = 5 },
@@ -140,7 +115,7 @@ ns.classRules = {
   
       ghostly_strike = {
         name = "鬼魅攻击",
-        group = "subtlety",
+        group = 11572,
         order = 3,
         spells = { 14278 },
         modes = {
@@ -158,7 +133,7 @@ ns.classRules = {
   
       death_mark = {
         name = "死亡印记",
-        group = "subtlety",
+        group = 11572,
         order = 5,
         spells = { 1316709, 1325756, 1325757, 1325758 },
         modes = {
@@ -179,7 +154,7 @@ ns.classRules = {
   
       riposte = {
         name = "还击",
-        group = "combat",
+        group = 11573,
         order = 1,
         spells = { 14251 },
         modes = {
@@ -194,7 +169,7 @@ ns.classRules = {
   
       premeditation = {
         name = "预谋",
-        group = "subtlety",
+        group = 11572,
         order = 4,
         spells = { 14183 },
         modes = {
@@ -205,7 +180,7 @@ ns.classRules = {
   
       cold_blood = {
         name = "冷血",
-        group = "assassination",
+        group = 11580,
         order = 1,
         spells = { 14177 },
         modes = {
@@ -230,7 +205,7 @@ ns.classRules = {
   
       garrote = {
         name = "绞喉",
-        group = "subtlety",
+        group = 11572,
         order = 1,
         spells = { 703, 8631, 8632, 8633, 11289, 11290 },
         modes = {
@@ -247,7 +222,7 @@ ns.classRules = {
   
       rupture = {
         name = "割裂",
-        group = "subtlety",
+        group = 11572,
         order = 2,
         spells = { 1943, 8639, 8640, 11273, 11274, 11275 },
         modes = {
@@ -337,7 +312,7 @@ ns.classRules = {
   
       poison_needle = {
         name = "毒针",
-        group = "assassination",
+        group = 11580,
         order = 2,
         spells = { 1329328 },
         modes = {
