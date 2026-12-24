@@ -5,6 +5,7 @@ scenario("smoke: Ding 在 70425 UI 上加载", {}, function(sim)
   sim.world.player.className = "Rogue"
   sim:login({ savedVariables = "_sim/fixtures/areas.lua" })
   local G = sim.G
+  assert(sim.flavor == "forever", "forever_sim 的默认 flavor 应是 Forever")
   assert(G.DingCharacterDB and #G.DingCharacterDB.areas == 4, "角色区域数据未加载")
   assert(G.DingEdit_area_1 and G.DingEdit_area_4, "编辑模式代理没有创建")
 

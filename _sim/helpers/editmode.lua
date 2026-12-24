@@ -143,7 +143,7 @@ function H.key(sim, key, mods)
   sim:advance(0.05)
 end
 
--- 近似拖动：库的 OnDragStart/OnDragStop 是真实源码；sim 的 StartMoving/StopMovingOrSizing 是空操作，
+-- 近似拖动：库的 OnDragStart/OnDragStop 是真实源码；sim 的 StartMoving 是空操作（StopMovingOrSizing 只处理 StartSizing），
 -- 所以这里把它们之间“光标把框带到新位置”用 SetPoint 表达，停止时由库自己 normalize + 回调。
 function H.drag(sim, id, x, y)
   local lib = H.lib(sim)

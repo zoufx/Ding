@@ -6,9 +6,9 @@
     python tools\run-sim.py                # 跑 _sim/scenarios/*_scenario.lua 全部场景
     python tools\run-sim.py --only=editmode
 
-用 Python 的 lupa（LuaJIT）执行，不要求系统安装 luajit。固定使用上游 forever_sim 的
-1.60.1.70425 pin（上游 main 目前还是这个 pin）；当前 71542 的 UI 源码加载会因模拟器缺少
-新 Gamepad import 机制报错，升级等上游。
+用 Python 的 lupa（LuaJIT）执行，不要求系统安装 luajit。固定使用上游 forever-core
+最新 main（9380389）的 forever_sim 与 1.60.1.70425 的 UI pin；71542 尚未作为
+上游 sim 的验证目标，不在本运行器的默认范围内。
 """
 
 from __future__ import annotations
@@ -34,8 +34,9 @@ SCENARIOS = SIM_ROOT / "scenarios"
 
 BUILD = "1.60.1.70425"
 UI_REVISION = "b401e0332adfbf0460d319b06d8ea29279a941f1"
-# 固定到本包验证过的上游 main commit（它的 fetch.py/sim.lua 是 70425 pin）；不要跟分支漂移。
-UPSTREAM_URL = "https://codeload.github.com/cjber/shortest-path-forever/tar.gz/01430295dc35758c1287abc01796ee9631d9b15f"
+# 固定到本包验证过的 forever-core main commit（它的 fetch.py/sim.lua 仍是 70425 pin）；不要跟分支漂移。
+UPSTREAM_URL = "https://codeload.github.com/cjber/forever-core/tar.gz/9380389a2d2082f75f50c45fa3cb6d810a7acfb2"
+UPSTREAM_SIM_PREFIX = ".agents/skills/wow-forever-addon/tooling/forever_sim/"
 UI_URL = f"https://codeload.github.com/Gethe/wow-ui-source/tar.gz/{UI_REVISION}"
 
 
@@ -61,9 +62,10 @@ def _extract(tgz: pathlib.Path, target: pathlib.Path, keep) -> None:
             if not name.startswith(prefix):
                 continue
             rel = name[len(prefix):]
-            if not keep(rel) or member.isdir():
+            dest = keep(rel)
+            if not dest or member.isdir():
                 continue
-            out = target / rel
+            out = target / dest
             out.parent.mkdir(parents=True, exist_ok=True)
             source = archive.extractfile(member)
             if source is not None:
@@ -76,7 +78,11 @@ def ensure_upstream() -> None:
     print("forever_sim: 下载上游 tools/forever_sim ...")
     tgz = SIM_ROOT / "forever_sim-upstream.tar.gz"
     _download(UPSTREAM_URL, tgz)
-    _extract(tgz, UPSTREAM, lambda rel: rel.startswith("tools/forever_sim/"))
+    _extract(
+        tgz,
+        UPSTREAM,
+        lambda rel: rel[len(UPSTREAM_SIM_PREFIX):] if rel.startswith(UPSTREAM_SIM_PREFIX) else None,
+    )
     if not SIM_LUA.exists():
         raise SystemExit("forever_sim 下载后仍找不到 sim.lua")
 
@@ -100,7 +106,7 @@ def ensure_cache() -> None:
         tgz = CACHE / "wow-ui-source.tgz"
         if not tgz.exists():
             _download(UI_URL, tgz)
-        _extract(tgz, UI, lambda _rel: True)
+            _extract(tgz, UI, lambda rel: rel)
     os.environ.setdefault("FOREVER_SIM_CACHE", str(CACHE))
     spec = importlib.util.spec_from_file_location("ding_forever_sim_fetch", FETCH_PY)
     module = importlib.util.module_from_spec(spec)
@@ -132,6 +138,14 @@ def _runner_code(
     trace_lua = _lua_string(trace_file) if trace_file else "nil"
     return f"""
 local Sim = dofile("_sim/upstream/tools/forever_sim/sim.lua")
+local rawSimNew = Sim.new
+-- 模拟器缺的两个 Forever 客户端函数：只在测试侧补，不改插件；包装 Sim.new 让 sim:reload() 建出的新客户端也带上。
+local function prepareSim(sim)
+  sim.G.GetGlobalEnvironment = function() return sim.G end
+  sim.impl["C_UnitAurasPrivate.GetPrivateAuraAnchors"] = function() return {{}} end
+  return sim
+end
+Sim.new = function(opts) return prepareSim(rawSimNew(opts)) end
 local files = {{ {file_list} }}
 local cache, ui = {cache}, {ui}
 local only, verbose = {filter_lua}, {str(verbose).lower()}
@@ -163,9 +177,6 @@ for _, sc in ipairs(scenarios) do
     local ok, err = xpcall(function()
       local opts = sc.options
       sim = Sim.new({{ cache = cache, ui = ui, verbose = verbose }})
-      -- 模拟器缺的两个 Forever 客户端函数：只在测试侧补，不改插件。
-      sim.G.GetGlobalEnvironment = function() return sim.G end
-      sim.impl["C_UnitAurasPrivate.GetPrivateAuraAnchors"] = function() return {{}} end
       for _, name in ipairs(opts.blizzardBeforeLogin or {{}}) do
         sim:loadBlizzard(name)
       end

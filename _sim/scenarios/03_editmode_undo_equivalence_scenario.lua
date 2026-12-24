@@ -2,7 +2,7 @@
 --
 -- 只包含“改造后必须完全不变”的动作与观察；吸附、坐标取整、Alt 步长等 20 版有意变化不在这里断言。
 -- 运行方式见 docs/ref/技术事实-K-自动测试.md / tools/sim-compare.py。
--- 已知边界：drag 用 SetPoint 模拟 sim 里空操作的 StartMoving/StopMovingOrSizing，不是像素级拖动。
+-- 已知边界：drag 用 SetPoint 模拟原生拖动路径；sim 的 StartMoving 仍是空操作，StopMovingOrSizing 只处理 StartSizing。
 
 local H = dofile("_sim/helpers/editmode.lua")
 

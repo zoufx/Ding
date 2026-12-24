@@ -41,5 +41,24 @@ scenario("schemes: 切换方案重建代理/预览与编辑模式数据", { bliz
     "第二方案的位置存档应独立")
   assert(S.Switch("默认") == true)
   assert(H.proxyPos(sim, "area_1") == defaultPos)
+
+  -- 新版 sim 的原生重载：按 savedState 重建客户端，而不是直接复用内存里的 Ding 表。
+  assert(S.Switch("第二方案") == true)
+  local saved = sim:savedState()
+  assert(saved.DingCharacterDB.activeScheme == "第二方案", "savedState 应包含当前方案")
+  local reloaded = sim:reload()
+  reloaded:expectNoErrors("Ding")
+  reloaded:expectNoGamepadTaint("Ding")
+  reloaded:expectNoStrandedWaits("Ding")
+  H.prepareRogue(reloaded)
+  assert(reloaded.flavor == "forever", "重载后应仍是 Forever 客户端")
+  local reloadedNs = H.ns(reloaded)
+  assert(reloadedNs.Schemes.GetActiveName() == "第二方案", "重载后当前方案未恢复")
+  assert(#reloadedNs.Areas.List() == 1 and reloadedNs.Areas.List()[1].name == "第二区",
+    "重载后应只恢复当前方案的区域")
+  assert(H.proxy(reloaded, area.id) ~= nil and H.proxy(reloaded, "area_4") == nil,
+    "重载后只应重建当前方案的区域代理")
+  assert(H.proxyPos(reloaded, area.id) == H.serialize({ point = "CENTER", x = 0, y = 0 }),
+    "重载后第二方案区域应使用保存的默认位置")
   print("  scheme switch ok")
 end)

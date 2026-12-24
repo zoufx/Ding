@@ -5,9 +5,9 @@
 
 ## K1. 是什么、用什么版本
 
-- `forever_sim` 来自 [cjber/shortest-path-forever](https://github.com/cjber/shortest-path-forever/blob/main/tools/forever_sim/README.md)（上游 vendored 自 `cjber/forever-core`）。它用 LuaJIT 加载真实暴雪 UI 源码（Gethe/wow-ui-source，按 build pin）和 API 文档生成的 `C_*`/枚举/控件方法，并模拟事件、计时器、动画、安全输入、taint、战斗机密值。
-- 本仓库固定用上游当前 pin：**UI 70425**（commit `b401e0332adfbf0460d319b06d8ea29279a941f1`，build `1.60.1.70425`），放在 `_sim/upstream/tools/forever_sim`；数据/UI 缓存 `_sim/cache70425/`。2026-12-18 接入时上游 `forever-core` main 也是这个 pin；上游下载固定到 shortest-path-forever main commit `01430295dc35758c1287abc01796ee9631d9b15f`。
-- **试过升级到当前客户端 71542**：Gethe `forever` 分支 `d3c9f5a2632e742b0314bd01ac547abf30d4b8f5` 是 `1.60.1 (71542)`，但用它是 7+ 个新 `Blizzard_GamepadSmartNavigation` 的 `import()` 模块加载错误、Ding 数据未加载完成——模拟器还不支持这个 UI 版本的模块导入。**升级前，70425 的 sim 只能算早期验证，不是当前 71542 的证明。**
+- `forever_sim` 来自 [cjber/forever-core](https://github.com/cjber/forever-core) 的 `.agents/skills/wow-forever-addon/tooling/forever_sim`（最初由 shortest-path-forever vendored 接入）。它用 LuaJIT 加载真实暴雪 UI 源码（Gethe/wow-ui-source，按 build pin）和 API 文档生成的 `C_*`/枚举/控件方法，并模拟事件、计时器、动画、安全输入、taint、战斗机密值。
+- 本仓库 2026-12-24 从旧 vendored 副本升级到 upstream `forever-core` main commit `9380389a2d2082f75f50c45fa3cb6d810a7acfb2` 的 `forever_sim`，放在 `_sim/upstream/tools/forever_sim`；它仍固定 **UI 70425**（Gethe commit `b401e0332adfbf0460d319b06d8ea29279a941f1`，build `1.60.1.70425`），数据/UI 缓存仍为 `_sim/cache70425/`。`tools/run-sim.py --setup` 的下载源改为该 forever-core commit 的源码包并抽取内嵌目录，不再跟随分支漂移。
+- **71542 升级状态**：早期旧版 sim 试过 Gethe `forever` 分支 `d3c9f5a2632e742b0314bd01ac547abf30d4b8f5`（`1.60.1 (71542)`），当时遇到 7+ 个 `Blizzard_GamepadSmartNavigation` 的 `import()` 模块加载错误、Ding 数据未加载完成。升级到最新版 sim 后**尚未重试 71542**；上游最新 fetch.py 仍只固定 70425，因此不能用升级 sim 代替当前客户端的真实验证。**70425 的 sim 只用于逻辑回归，不是 71542 行为的证明。**
 - 本机没有 `luajit.exe`；`tools/run-sim.py` 用 Python 的 `lupa.luajit21`（LuaJIT 2.1）直接跑，选择器/夹具由 Python 传入，绕开上游 `run.lua` 的 POSIX `find`/`ls`/`os.exit`。入口首个命令是 `python tools\run-sim.py`，不需要另装 LuaJIT。
 
 ## K2. 已验证能做什么
@@ -20,6 +20,7 @@
 - 场景可以 `sim:loadBlizzard("Blizzard_ActionBar")`；它带来一些 Blizzard 自己的错误（如 `GetNumShapeshiftForms`/`GetMinRenderScale` 缺失及 taint），但不归到 Ding；加载后真实 `EditModeManagerFrame:UpdateLayoutInfo(...)` 可以跑通，真实的 `MakeNewLayout` 也可以调用（需要场景侧的 `C_EditMode` 状态模型，见 K3）。
 - 首个真实场景：普通新建布局（非导入）从 `test` 新建 `Testing` 时，真实的 `MakeNewLayout`/LibEditMode 回调/Ding 钩子跑通并断言：原生布局列表 +1、活动布局变成 `Testing`、`DingCharacterDB.areaLayout.Testing` 与 `test` 深拷贝且不共享引用、位置/maxCount/对齐复制正确。截至 2026-12-18 两个场景都通过（`2 passed, 0 failed`，约 7s）；12-19 新增第三场景与基线差分，见 K6。
 - **注意**：上游的 `sim:expectNoDisallowedHooks("Ding")` 会失败——上游的 WFA-38 仓库策略禁止 hook 暴雪 Lua 表，报出 Ding/LibEditMode 对 `EditModeManagerFrame.*` 等 7 处 object-form `hooksecurefunc` 以及 3 处 `C_EditMode` 状态未知的 receiver。这是**上游策略约束，不是客户端运行错误**；本仓库运行器**故意不执行**这项检查，Ding/LibEditMode 现状不改。若以后要追上游 WFA-38 全绿，需要重做钩子架构，是另一项评估。
+- 2026-12-24 升级 sim 后现有 7 个场景直接通过。运行器把两个 Forever 缺口补丁包在 `Sim.new` 外层，`sim:reload()` 建出的新客户端也自动带补丁；具体用到的新接口见 K11。
 
 ## K3. 作用边界 / 未建模（必须知道）
 
@@ -46,18 +47,19 @@ python tools\run-sim.py _sim\scenarios\01_smoke_scenario.lua
   - `_sim/scenarios/02_editmode_new_layout_scenario.lua`：真实 `MakeNewLayout` 普通新建复制 Ding 数据（C_EditMode 状态由场景回填）。
   - `_sim/scenarios/03_editmode_undo_equivalence_scenario.lua`：编辑模式撤销按钮/暂存/保存/撤销/重进等价轨迹（2026-12-19 新增，见 K6）。
   - `_sim/scenarios/04_skill_conditions_scenario.lua`：死亡印记/绞喉条件、可见列表和连击点事件过滤（2026-12-20 新增，见 K9）。
-  - `_sim/scenarios/05_scheme_switch_scenario.lua`：方案新建/切换后代理注销重建、预览、默认位置隔离，以及退出未保存回滚（2026-12-22 新增）。
-  - `_sim/scenarios/06_scheme_ui_scenario.lua`：配置窗口方案下拉生成，实际打开导出弹窗、核对编码文本、EditBox 宽度 > 0 与 Show 后 `HasFocus`（2026-12-22 新增）。
-- 加新场景：放 `_sim/scenarios/<名字>_scenario.lua`，用全局 `scenario("名字", { 选项 }, function(sim) ... end)`；运行器自动加两个 Forever 补丁、注册 `addon/Ding`、结束后跑 `expectNoErrors("Ding")` / GamepadTaint / StrandedWaits。需要 ActionBar 用选项 `blizzardBeforeLogin = { "Blizzard_ActionBar" }`。夹具 `savedVariables = "_sim/fixtures/areas.lua"` 必须**返回** `{ DingDB=..., DingCharacterDB=... }` 的表。
-- 为什么这样最方便：一条 Python 命令覆盖“下载/缓存 UI+数据 → 启动真实暴雪 UI → 载入 Ding + LibEditMode → 跑场景 → 清理”的流程；场景是普通 Lua 文件；不需要开游戏、不需要按键模拟、不占用户状态。首次装好后单次场景约 2-5s。
+  - `_sim/scenarios/05_scheme_switch_scenario.lua`：方案新建/切换后代理注销重建、预览、默认位置隔离，退出未保存回滚；2026-12-24 起用 `sim:savedState()` + `sim:reload()` 验证切到第二方案后真实重载只恢复该方案的区域/代理。
+  - `_sim/scenarios/06_scheme_ui_scenario.lua`：2026-12-24 起通过 `sim:slashCommands("Ding")` / `sim:slash("/ding")` 验证实际命令入口打开配置，用 `sim:pressEscape()` 验证关闭；检查方案下拉、导出弹窗、编码文本、EditBox 宽度 > 0 与 `HasFocus`。
+  - `_sim/scenarios/07_skill_pool_order_scenario.lua`：天赋组点数排序与事件触发（2026-12-23 新增，C_Traits 与事件为测试桩）。
+- 加新场景：放 `_sim/scenarios/<名字>_scenario.lua`，用全局 `scenario("名字", { 选项 }, function(sim) ... end)`；运行器自动加两个 Forever 补丁（含 `sim:reload()` 客户端）、注册 `addon/Ding`、结束后跑 `expectNoErrors("Ding")` / GamepadTaint / StrandedWaits。需要 ActionBar 用选项 `blizzardBeforeLogin = { "Blizzard_ActionBar" }`。夹具 `savedVariables = "_sim/fixtures/areas.lua"` 必须**返回** `{ DingDB=..., DingCharacterDB=... }` 的表。
+- 为什么这样最方便：一条 Python 命令覆盖“下载/缓存 UI+数据 → 启动真实暴雪 UI → 载入 Ding + LibEditMode → 跑场景 → 清理”的流程；场景是普通 Lua 文件；不需要开游戏、不需要按键模拟、不占用户状态。首次装好后单次场景约 2-9s。
 - 产物/缓存都在 `_sim/` 与 `_id_cache/`，不是插件内容；清理它们不影响游戏内 Ding。
 
 ## K5. 下一步（按价值排序）
 
 1. 在 `C_EditMode` 状态模型上补重命名/删除/导入/未保存切换场景（继续覆盖现有布局生命周期）；
 2. 给 `AuraContainer` 做最小测试侧控件适配（只适配项目用到的 AddAuraGroup/SetUnit/SetAuraGroup...），让 track/target 容器路径能跑到 Ding 和客户端模板的边界；
-3. 上游支持 71542 UI 后升 pin 并重跑；或者给上游报 Gamepad import 的缺口；
-4. 通过后再考虑 `sim:reload`/`sim:savedState` 往返场景与真实客户端只读冒烟。
+3. 在已升级的最新版 sim 上单独尝试把 UI pin 升到 71542 并重跑；失败时记录具体缺口再决定是否报上游；
+4. 在 `C_EditMode` 状态模型补全后扩展 `sim:reload()` / `savedState()` 的布局往返场景，以及真实客户端只读冒烟。
 
 ## K6. 2026-12-19：编辑模式撤销按钮的无头验证（改造前基线）
 
@@ -101,3 +103,12 @@ python tools\run-sim.py _sim\scenarios\01_smoke_scenario.lua
 
 - `tests/cases.lua` 增加刺击就绪断言：靴中剑 `ranksPurchased == 5` 时连击点 0–3 显示、4–5 隐藏；4/5 与 0 级不增加条件；连击点 secret/报错隐藏；靴中剑等级读取报错按未点满处理；`PLAYER_TALENT_UPDATE` / `TRAIT_CONFIG_UPDATED` 后动态切换。
 - `_sim/scenarios/04_skill_conditions_scenario.lua` 增加 `C_ClassTalents.GetActiveConfigID()`（返回 1）、`C_Traits.GetNodeInfo(configID, 105750)` 测试桩，并让 `GetConfigIDByTreeID` 返回 nil（与 71542 实测一致）以走活跃配置路径；验证的是 Ding 分支，**不证明 71542 实机上 `C_Traits.GetNodeInfo` 的可读性或切天赋事件投递**；非战斗实机读取已见 `docs/ref/技术事实-I-实测与判定.md` I26；战斗内读取与切天赋事件已随 2026-12-24 用户实机验收通过。
+
+## K11. 2026-12-24：forever_sim 升到 forever-core 最新 main
+
+- **版本**：内嵌副本从旧 vendored 版本（MANIFEST revision `1e50149`）升到 forever-core main `9380389a2d2082f75f50c45fa3cb6d810a7acfb2`。`tools/run-sim.py` 的下载源改为 forever-core 的该 commit 源码包，并映射内嵌目录到 `_sim/upstream/tools/forever_sim`。`shortest-path-forever` 当天 main 仍 vendored 旧 sim（MANIFEST `e451376`），不是最新来源。上游 fetch.py 仍 pin `70425`，本轮没有尝试 71542。
+- **实际新增/修正**：对照新旧代码，主要是客户端 flavor 与 TOC 加载、模板继承属性顺序修正、`StartSizing` 的尺寸边界及聊天窗口等桩。新版 README 列出的 `sim:reload()`、`savedState()`、`sim:enterCombat()`、`sim:slash()`、`pressEscape()` 等大部分旧 vendored 代码本来已有，只是旧 README 没写全，不能把 README 增量当成代码新增。本轮只接与 Ding 场景相关的能力，没有为了用而用加无关测试。
+- **本轮接入**：`01_smoke` 断言 `sim.flavor == "forever"`；`05_scheme_switch` 用 `sim:savedState()` 取得 `/reload` 会保存的状态，再用 `sim:reload()` 重建新客户端，断言当前方案/区域/代理只恢复第二方案，并对新客户端跑 `expectNoErrors("Ding")` / `expectNoGamepadTaint("Ding")` / `expectNoStrandedWaits("Ding")`；`06_scheme_ui` 改走 `sim:slashCommands("Ding")` → `sim:slash("/ding")` 打开配置、`sim:pressEscape()` 关闭。`_sim/scenarios/04` 保留自定义战斗状态桩：新版仍会在 `sim:enterCombat()` 时把冷却返回整表加密，不能保真验证可控的字段组合。
+- **测试侧补丁**：`GetGlobalEnvironment` 与 `C_UnitAurasPrivate.GetPrivateAuraAnchors` 仍由 `tools/run-sim.py` 补；运行器改为包装 `Sim.new`，因此 `sim:reload()` 建出的新客户端也自动带补丁。`reload` 后 ActionBar 的既有基线错误仍存在，但 Ding 归因错误为 0。
+- **边界**：上游 `sim:reload()` 当前只复制 `world.player.level`（以及 chat window 状态），不保留测试改出的 ROGUE 职业；`05` 在重载后、方案断言前重新设为 ROGUE。该场景只验证方案存档和代理重建，不把重载后的职业相关运行路径算作覆盖。`AuraContainer` 仍未建模，`C_EditMode` 仍靠场景回填；`expectNoDisallowedHooks` 仍按 K2 故意不跑。
+- **回归**：离线 `python tools\run-tests.py` → 863 通过 / 0 失败；`python tools\run-sim.py` → 7 passed / 0 failed；`python tools\sim-compare.py` → 33 步 `IDENTICAL`。本轮不改插件代码，未重跑 `check Ding`、未部署。
