@@ -2,6 +2,8 @@
 /*
 !/.gitignore
 !/AGENTS.md
+!/LICENSE
+!/THIRD_PARTY_NOTICES.md
 !/addon/
 !/tests/
 !/tools/

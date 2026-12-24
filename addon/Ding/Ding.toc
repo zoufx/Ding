@@ -1,5 +1,6 @@
 ## Interface: 16001
 ## Title: Ding
+## Author: zoufx
 ## Notes: 条件化战斗提醒（CDM 补全）
 ## IconTexture: Interface\AddOns\Ding\Media\DingIcon.tga
 ## Version: 0.0.8
