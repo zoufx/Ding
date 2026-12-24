@@ -6,13 +6,13 @@
 ## K1. 是什么、用什么版本
 
 - `forever_sim` 来自 [cjber/forever-core](https://github.com/cjber/forever-core) 的 `.agents/skills/wow-forever-addon/tooling/forever_sim`（最初由 shortest-path-forever vendored 接入）。它用 LuaJIT 加载真实暴雪 UI 源码（Gethe/wow-ui-source，按 build pin）和 API 文档生成的 `C_*`/枚举/控件方法，并模拟事件、计时器、动画、安全输入、taint、战斗机密值。
-- 本仓库 2026-12-24 从旧 vendored 副本升级到 upstream `forever-core` main commit `9380389a2d2082f75f50c45fa3cb6d810a7acfb2` 的 `forever_sim`，放在 `_sim/upstream/tools/forever_sim`；它仍固定 **UI 70425**（Gethe commit `b401e0332adfbf0460d319b06d8ea29279a941f1`，build `1.60.1.70425`），数据/UI 缓存仍为 `_sim/cache70425/`。`tools/run-sim.py --setup` 的下载源改为该 forever-core commit 的源码包并抽取内嵌目录，不再跟随分支漂移。
-- **71542 升级状态**：早期旧版 sim 试过 Gethe `forever` 分支 `d3c9f5a2632e742b0314bd01ac547abf30d4b8f5`（`1.60.1 (71542)`），当时遇到 7+ 个 `Blizzard_GamepadSmartNavigation` 的 `import()` 模块加载错误、Ding 数据未加载完成。升级到最新版 sim 后**尚未重试 71542**；上游最新 fetch.py 仍只固定 70425，因此不能用升级 sim 代替当前客户端的真实验证。**70425 的 sim 只用于逻辑回归，不是 71542 行为的证明。**
+- 本仓库 2026-12-24 从旧 vendored 副本升级到 upstream `forever-core` main commit `9380389a2d2082f75f50c45fa3cb6d810a7acfb2` 的 `forever_sim`，放在 `_sim/upstream/tools/forever_sim`。默认 UI pin 已于同日切到当前客户端的 **71542**（Gethe commit `d3c9f5a2632e742b0314bd01ac547abf30d4b8f5`，build `1.60.1.71542`），数据/UI 缓存为 `_sim/cache71542/`；旧的 `_sim/cache70425/` 保留作对照，不再是默认。上游包的三处 70425 版本常量由 `tools/run-sim.py` 的 `_apply_build_pin` 在测试侧覆写（K13），上游源码其余不动。
+- **71542 升级状态**：早期旧版 sim 试过 Gethe `forever` 分支 `d3c9f5a2632e742b0314bd01ac547abf30d4b8f5`（`1.60.1 (71542)`），当时遇到 7+ 个 `Blizzard_GamepadSmartNavigation` 的 `import()` 模块加载错误、Ding 数据未加载完成。升级到最新版 sim 后先在隔离 pin 上试通（K12），随后按确认切为默认 pin（K13）。上游最新 fetch.py 本身仍只固定 70425，所以 71542 是**本仓库测试侧 pin**，不是上游已声明验证的版本；同步上游时仍要重新核对并应用本地 pin。
 - 本机没有 `luajit.exe`；`tools/run-sim.py` 用 Python 的 `lupa.luajit21`（LuaJIT 2.1）直接跑，选择器/夹具由 Python 传入，绕开上游 `run.lua` 的 POSIX `find`/`ls`/`os.exit`。入口首个命令是 `python tools\run-sim.py`，不需要另装 LuaJIT。
 
 ## K2. 已验证能做什么
 
-- 70425 + 两个测试侧补丁（`sim.G.GetGlobalEnvironment = function() return sim.G end`、`sim.impl["C_UnitAurasPrivate.GetPrivateAuraAnchors"] = function() return {} end`）之后，Ding 正常载入：
+- 默认 pin 71542 + 两个测试侧补丁（`sim.G.GetGlobalEnvironment = function() return sim.G end`、`sim.impl["C_UnitAurasPrivate.GetPrivateAuraAnchors"] = function() return {} end`）之后，Ding 正常载入：
   - `sim:expectNoErrors("Ding")` 通过；
   - `expectNoGamepadTaint("Ding")` 通过；
   - `expectNoStrandedWaits("Ding")` 通过；
@@ -28,7 +28,7 @@
 - **`C_EditMode` 的 C++ 行为是空桩**：默认 `GetLayouts` 返回空表，`SaveLayouts`/`OnLayoutAdded` 无状态变化，`IsValidLayoutName` 返回 nil。场景需自己回填一小层状态模型（`02_editmode_new_layout_scenario.lua` 已做新建部分）。模型错了测试结论也会错；重命名/删除/导入/未保存提示/退出重登还没自动化。
 - **缺的 Forever 函数/数据需测试侧补**：`GetGlobalEnvironment`、`C_UnitAurasPrivate.GetPrivateAuraAnchors`；`C_Spell`、`C_Item.GetWeaponEnchantInfo` 等游戏 API 默认不返回真实数据，只能看 `sim.world` 场景数据或用 `sim.impl[...]` 答；所以毒药/光环/技能判定只能测逻辑，不能证明真实客户端数据。`sim.world` 是场景数据，不是游戏数据库。
 - **不是完整客户端**：FrameXML 的 action bars/unit frames/chat 默认不 boot（`Blizzard_ActionBar` 可加载但是有基线错误）；没有真实字体测量、clamp、hit testing、渲染像素；`sim:rect` 只是锚点求解器。
-- **Build 边界**：70425 UI 源码不等于当前 71542。版本差异未见得影响已跑场景，但任何结论都要注明是在 70425 sim 上；当前 build 的真实行为仍以真机为准。
+- **Build 边界**：2026-12-24 起默认 sim 使用 71542 UI 源码（与当前客户端同版本），但 C++ 引擎、世界数据和部分 API 返回仍是模拟值，不能把 sim 结果当作真实 71542 客户端已全部通过；旧 70425 的结论只保留为历史对照。
 - 运行时有噪声：stderr 可能打印 `'ls' is not recognized...`（上游某处 `io.popen ls`）与 Blizzard_ActionBar 的基线错误，不是 Ding 失败；`DingDB.errorLog` 的 AuraContainer 一项是边界，不要当回归失败。
 
 ## K4. 当前场景与最方便用法
@@ -36,7 +36,7 @@
 命令（在仓库根目录）：
 
 ```powershell
-python tools\run-sim.py --setup        # 首次准备 _sim/upstream 与 _sim/cache70425（需联网），之后可跳过
+python tools\run-sim.py --setup        # 首次准备 _sim/upstream 与 _sim/cache71542（需联网），之后可跳过
 python tools\run-sim.py                # 跑 _sim/scenarios/*_scenario.lua 全部场景
 python tools\run-sim.py --only editmode
 python tools\run-sim.py _sim\scenarios\01_smoke_scenario.lua
@@ -58,8 +58,7 @@ python tools\run-sim.py _sim\scenarios\01_smoke_scenario.lua
 
 1. 在 `C_EditMode` 状态模型上补重命名/删除/导入/未保存切换场景（继续覆盖现有布局生命周期）；
 2. 给 `AuraContainer` 做最小测试侧控件适配（只适配项目用到的 AddAuraGroup/SetUnit/SetAuraGroup...），让 track/target 容器路径能跑到 Ding 和客户端模板的边界；
-3. 在已升级的最新版 sim 上单独尝试把 UI pin 升到 71542 并重跑；失败时记录具体缺口再决定是否报上游；
-4. 在 `C_EditMode` 状态模型补全后扩展 `sim:reload()` / `savedState()` 的布局往返场景，以及真实客户端只读冒烟。
+3. 在 `C_EditMode` 状态模型补全后扩展 `sim:reload()` / `savedState()` 的布局往返场景，以及真实客户端只读冒烟。
 
 ## K6. 2026-12-19：编辑模式撤销按钮的无头验证（改造前基线）
 
@@ -94,7 +93,7 @@ python tools\run-sim.py _sim\scenarios\01_smoke_scenario.lua
 ## K9. 2026-12-20：死亡印记 / 绞喉 / 割裂的 sim 场景与边界
 
 - 新增 `_sim/scenarios/04_skill_conditions_scenario.lua`，用测试桩提供连击点、`UNIT_POWER_FREQUENT`、`C_Spell.IsSpellUsable`、冷却、CDM 绞喉/割裂 frame 与目标分类/队伍状态；用 `UnitAffectingCombat` 桩表达 Ding 看到的战斗状态。验证：死亡印记 0–3/4–5、secret、战斗/目标条件；绞喉 usable/noPower、有/无绞喉、战斗外、CDM 缺条目隐藏、连击点 0–3 显示/4–5 隐藏（与预谋一致）及连击点事件驱动显隐、鬼魅攻击在 5 连击点仍就绪（不共用门槛）；割裂 CDM 缺失隐藏；2026-12-22 起用目标分类/队伍状态桩断言它们不再影响显示（已删除场景门槛）；`COMBO_POINTS`/`ENERGY`/非 player 的事件过滤和可见列表。
-- **模拟器限制**：70425 的 `forever_sim` 不给 `C_Spell` 真实数据，而且 `sim.inCombat` 时会把冷却 API 的整个返回表包成 secret（当前客户端是部分字段可读）。所以场景保持 `sim.inCombat=false`，用 `UnitAffectingCombat` 桩表达战斗状态，避免测试桩自身的粗粒度包装干扰 Ding 逻辑。它验证的是 Ding 的分支，不是 71542 的实时返回值、事件载荷或机密性。
+- **模拟器限制**：`forever_sim` 不给 `C_Spell` 真实数据，而且 `sim.inCombat` 时会把冷却 API 的整个返回表包成 secret（当前客户端是部分字段可读）；这一限制在项目默认 pin 从 70425 切到 71542 后仍存在。所以场景保持 `sim.inCombat=false`，用 `UnitAffectingCombat` 桩表达战斗状态，避免测试桩自身的粗粒度包装干扰 Ding 逻辑。它验证的是 Ding 的分支，不是真实客户端的返回值、事件载荷或机密性。
 - **回归（2026-12-21，精简悬停文案与设置选项页说明后）**：`python tools\run-tests.py` → 541 通过 / 0 失败；`check Ding` 工作区副本 → 21 文件、errors 0 / warnings 0 / notes 2（两条既有 `blizzard-ui`）；`python tools\run-sim.py` → 4 passed, 0 failed；`python tools\sim-compare.py` → 33 步 `IDENTICAL`；`python tools\ids.py audit --build 1.60.1.71542 --offline` → 16 组 spells / 9 组 auraIDs，`mismatches = 0`。
 - 场景还覆盖：ready 统一默认 `usable=true`（显式 `usable=false` 可关闭）、`noPower=true` 隐藏、死亡印记同时受连击点、默认 usable、目标双流血约束、死亡印记没有冷却模式、冷却模式不受默认 usable 影响、割裂的连击点/CDM；离线另断言冷血每次判定只调用一次 `C_Spell.IsSpellUsable`，以及旧存档迁移直接清理 `death_mark:cooldown` 并保留其他关联；四类 CDM viewer 的匹配 frame 统一以 `auraDataUnit` 判目标 debuff，不再看 `isActive`；提示文案使用逐技能写死的完整静态 `description`（含通用条件、特殊条件与“时显示”），`cdmWarning` 单独存 CDM 依赖并在行尾局部染黄；不再按判定字段动态生成，无通用 mode 作用、`MODE_ROLE` 或缺省回退；技能池为「支持监控：」标题后逐 mode 显示「模式标签：完整条件句」，区域页可用时显示标题 + 同一句完整条件，不可用旧关联仍只显示红字提示；设置选项 Ding 页覆盖新简介、区域类型/监控类型说明、`/ding` 入口和 580×600 页高；追踪区域、追踪模式与总概念统一为“自身或目标追踪的特殊光环”。
 - **真机只读已确认（2026-12-20）**：战斗中 `UnitPower` 连击点非 secret 且每次变化都有 `UNIT_POWER_FREQUENT` / `COMBO_POINTS`；鬼魅免潜行时 `C_Spell.IsSpellUsable(11290)` 变为 `true,false`，随后非潜行绞喉施放成功。实测见 `docs/ref/技术事实-I-实测与判定.md` I23/I24；部署后的显示验收已于 2026-12-24 通过用户实机验收。
@@ -106,9 +105,22 @@ python tools\run-sim.py _sim\scenarios\01_smoke_scenario.lua
 
 ## K11. 2026-12-24：forever_sim 升到 forever-core 最新 main
 
-- **版本**：内嵌副本从旧 vendored 版本（MANIFEST revision `1e50149`）升到 forever-core main `9380389a2d2082f75f50c45fa3cb6d810a7acfb2`。`tools/run-sim.py` 的下载源改为 forever-core 的该 commit 源码包，并映射内嵌目录到 `_sim/upstream/tools/forever_sim`。`shortest-path-forever` 当天 main 仍 vendored 旧 sim（MANIFEST `e451376`），不是最新来源。上游 fetch.py 仍 pin `70425`，本轮没有尝试 71542。
+- **版本**：内嵌副本从旧 vendored 版本（MANIFEST revision `1e50149`）升到 forever-core main `9380389a2d2082f75f50c45fa3cb6d810a7acfb2`。`tools/run-sim.py` 的下载源改为 forever-core 的该 commit 源码包，并映射内嵌目录到 `_sim/upstream/tools/forever_sim`。`shortest-path-forever` 当天 main 仍 vendored 旧 sim（MANIFEST `e451376`），不是最新来源。上游 fetch.py 仍 pin `70425`，升级回归时没有尝试 71542；隔离的 71542 试验见 K12。
 - **实际新增/修正**：对照新旧代码，主要是客户端 flavor 与 TOC 加载、模板继承属性顺序修正、`StartSizing` 的尺寸边界及聊天窗口等桩。新版 README 列出的 `sim:reload()`、`savedState()`、`sim:enterCombat()`、`sim:slash()`、`pressEscape()` 等大部分旧 vendored 代码本来已有，只是旧 README 没写全，不能把 README 增量当成代码新增。本轮只接与 Ding 场景相关的能力，没有为了用而用加无关测试。
 - **本轮接入**：`01_smoke` 断言 `sim.flavor == "forever"`；`05_scheme_switch` 用 `sim:savedState()` 取得 `/reload` 会保存的状态，再用 `sim:reload()` 重建新客户端，断言当前方案/区域/代理只恢复第二方案，并对新客户端跑 `expectNoErrors("Ding")` / `expectNoGamepadTaint("Ding")` / `expectNoStrandedWaits("Ding")`；`06_scheme_ui` 改走 `sim:slashCommands("Ding")` → `sim:slash("/ding")` 打开配置、`sim:pressEscape()` 关闭。`_sim/scenarios/04` 保留自定义战斗状态桩：新版仍会在 `sim:enterCombat()` 时把冷却返回整表加密，不能保真验证可控的字段组合。
 - **测试侧补丁**：`GetGlobalEnvironment` 与 `C_UnitAurasPrivate.GetPrivateAuraAnchors` 仍由 `tools/run-sim.py` 补；运行器改为包装 `Sim.new`，因此 `sim:reload()` 建出的新客户端也自动带补丁。`reload` 后 ActionBar 的既有基线错误仍存在，但 Ding 归因错误为 0。
 - **边界**：上游 `sim:reload()` 当前只复制 `world.player.level`（以及 chat window 状态），不保留测试改出的 ROGUE 职业；`05` 在重载后、方案断言前重新设为 ROGUE。该场景只验证方案存档和代理重建，不把重载后的职业相关运行路径算作覆盖。`AuraContainer` 仍未建模，`C_EditMode` 仍靠场景回填；`expectNoDisallowedHooks` 仍按 K2 故意不跑。
 - **回归**：离线 `python tools\run-tests.py` → 863 通过 / 0 失败；`python tools\run-sim.py` → 7 passed / 0 failed；`python tools\sim-compare.py` → 33 步 `IDENTICAL`。本轮不改插件代码，未重跑 `check Ding`、未部署。
+
+## K12. 2026-12-24：最新版 sim 隔离试跑 71542 UI
+
+- **隔离准备**：从最新版 sim 复制到 `_sim/eval71542/forever_sim`，只在这份评估副本把 pin 改为 `BUILD = "1.60.1.71542"`、`UI_REVISION = "d3c9f5a2632e742b0314bd01ac547abf30d4b8f5"`（并同步 `sim.lua` 的 build 与 loader 的 build）。71542 的 Gethe UI 源码下载到独立 `_sim/cache71542/wow-ui-source`（约 34.7 MB、4507 文件），由评估副本的上游 `fetch.py` 生成独立数据缓存。试跑时默认 `_sim/upstream`、`_sim/cache70425`、`tools/run-sim.py` 的默认 pin 均未改；随后同日的默认切换见 K13。
+- **实际结果**：独立运行器 `_sim/eval-run-71542.py` 的探针实际报告 `sim.build=1.60.1.71542`、`GetBuildInfo=1.60.1/71542/Oct 16 2026/16001`（flavor `forever`）；现有 7 个场景全部通过（`7 passed, 0 failed`，单场约 2–16 秒）；baseline 与 candidate 的编辑模式撤销轨迹均为 33 步（文件 34 行，含标题）、逐行完全一致。旧版 sim 的 Gamepad `import()` 报错在最新版 + 71542 上没有复现。
+- **边界**：通过的是 Ding 现有 7 个场景的同一测试范围；C_Spell/CDM/C_Traits 等仍是测试桩，`AuraContainer` 仍未建模，`C_EditMode` 仍靠场景回填，不能据此声称真实 71542 客户端的所有行为均已验证。试跑时 `01_smoke_scenario.lua` 的标题仍写“70425 UI”，默认切换时已改为“71542 UI”。
+- **试跑阶段未做**：当时没有把默认 pin 从 70425 切到 71542，也没有改插件代码或部署；默认切换、标题/文档同步与实际复跑结果见 K13。
+
+## K13. 2026-12-24：默认 UI pin 从 70425 切到 71542
+
+- **运行器**：`tools/run-sim.py` 的 `CACHE` 改为 `_sim/cache71542`，`BUILD = "1.60.1.71542"`，`UI_REVISION = "d3c9f5a2632e742b0314bd01ac547abf30d4b8f5"`，`--setup` 下载 71542 UI/数据。上游 forever_sim 代码仍来自 forever-core `9380389`；下载/已存在后都由 `_apply_build_pin` 把 `fetch.py`（`BUILD`/`UI_REVISION`）、`sim.lua` 的 `sim.build`、`loader.lua` 的 Forever flavor `build` 三处改成 71542。上游 `MANIFEST.json` 不伪造本地修改后的哈希，这 3 个文件的本地覆写属于已知测试侧 pin，同步上游后要重新应用并核对（可重复执行）。
+- **测试/文档**：`01_smoke_scenario.lua` 标题改为“Ding 在 71542 UI 上加载”；`04`/`07` 的测试边界输出由 70425 改为 71542，并保留“API/事件/连击点/C_Traits 由测试桩提供”的说明。工具接入、测试方法、待办同步；旧 `_sim/cache70425` 仅留作对照，不再参与默认命令。
+- **切换后回归**：离线 `python tools\run-tests.py` → 863 通过 / 0 失败；默认 `python tools\run-sim.py` 输出 7 个场景全部通过（smoke 标题为 71542，`7 passed, 0 failed`）；默认运行器执行 build 探针得到 `sim.build=1.60.1.71542`、`GetBuildInfo=1.60.1/71542/Oct 16 2026/16001`、flavor `forever`；默认 `python tools\sim-compare.py` 为基线与当前版本各 33 步轨迹、`IDENTICAL`。本轮不改插件，未重跑 `check Ding`、未部署。

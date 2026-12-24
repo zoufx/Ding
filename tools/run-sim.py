@@ -2,13 +2,13 @@
 """Ding 的 forever_sim 无头场景运行器（开发期，不进入插件）。
 
 用法（在仓库根目录）：
-    python tools\run-sim.py --setup        # 首次准备 _sim/upstream 与 _sim/cache70425（需联网）
+    python tools\run-sim.py --setup        # 首次准备 _sim/upstream 与 _sim/cache71542（需联网）
     python tools\run-sim.py                # 跑 _sim/scenarios/*_scenario.lua 全部场景
     python tools\run-sim.py --only=editmode
 
 用 Python 的 lupa（LuaJIT）执行，不要求系统安装 luajit。固定使用上游 forever-core
-最新 main（9380389）的 forever_sim 与 1.60.1.70425 的 UI pin；71542 尚未作为
-上游 sim 的验证目标，不在本运行器的默认范围内。
+最新 main（9380389）的 forever_sim，并在测试侧把 UI pin 覆写为当前客户端
+1.60.1.71542（上游包原来固定 70425）；下载后由 _apply_build_pin 同步三处版本常量。
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import sys
 import tarfile
 import time
@@ -26,15 +27,15 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SIM_ROOT = ROOT / "_sim"
 UPSTREAM = SIM_ROOT / "upstream"
-CACHE = SIM_ROOT / "cache70425"
+CACHE = SIM_ROOT / "cache71542"
 UI = CACHE / "wow-ui-source"
 SIM_LUA = UPSTREAM / "tools" / "forever_sim" / "sim.lua"
 FETCH_PY = UPSTREAM / "tools" / "forever_sim" / "fetch.py"
 SCENARIOS = SIM_ROOT / "scenarios"
 
-BUILD = "1.60.1.70425"
-UI_REVISION = "b401e0332adfbf0460d319b06d8ea29279a941f1"
-# 固定到本包验证过的 forever-core main commit（它的 fetch.py/sim.lua 仍是 70425 pin）；不要跟分支漂移。
+BUILD = "1.60.1.71542"
+UI_REVISION = "d3c9f5a2632e742b0314bd01ac547abf30d4b8f5"
+# 固定到本包验证过的 forever-core main commit；下载后由 _apply_build_pin 改成 71542 pin，不要跟分支漂移。
 UPSTREAM_URL = "https://codeload.github.com/cjber/forever-core/tar.gz/9380389a2d2082f75f50c45fa3cb6d810a7acfb2"
 UPSTREAM_SIM_PREFIX = ".agents/skills/wow-forever-addon/tooling/forever_sim/"
 UI_URL = f"https://codeload.github.com/Gethe/wow-ui-source/tar.gz/{UI_REVISION}"
@@ -72,19 +73,38 @@ def _extract(tgz: pathlib.Path, target: pathlib.Path, keep) -> None:
                 out.write_bytes(source.read())
 
 
+def _apply_build_pin() -> None:
+    """Upstream 仍 pin 70425；测试侧把同一份 sim 的版本常量与客户端元数据覆写到 BUILD/UI_REVISION。"""
+    sim_dir = UPSTREAM / "tools" / "forever_sim"
+    build_number = BUILD.rsplit(".", 1)[-1]
+    edits = [
+        (sim_dir / "fetch.py", r'(?m)^UI_REVISION = "[^"]+"$', f'UI_REVISION = "{UI_REVISION}"'),
+        (sim_dir / "fetch.py", r'(?m)^BUILD = "[^"]+"$', f'BUILD = "{BUILD}"'),
+        (sim_dir / "sim.lua", r'(?m)^(\s*sim\.build = )"[^"]+"$', rf'\g<1>"{BUILD}"'),
+        (sim_dir / "loader.lua", r'(?m)^(\s*build = )"[^"]+",$', rf'\g<1>"{build_number}",'),
+    ]
+    for path, pattern, replacement in edits:
+        text = path.read_text(encoding="utf-8")
+        updated, count = re.subn(pattern, replacement, text, count=1)
+        if count != 1:
+            raise SystemExit(f"forever_sim pin: 找不到唯一版本常量：{path.name} / {pattern}")
+        if updated != text:
+            path.write_text(updated, encoding="utf-8")
+
+
 def ensure_upstream() -> None:
-    if SIM_LUA.exists() and FETCH_PY.exists():
-        return
-    print("forever_sim: 下载上游 tools/forever_sim ...")
-    tgz = SIM_ROOT / "forever_sim-upstream.tar.gz"
-    _download(UPSTREAM_URL, tgz)
-    _extract(
-        tgz,
-        UPSTREAM,
-        lambda rel: rel[len(UPSTREAM_SIM_PREFIX):] if rel.startswith(UPSTREAM_SIM_PREFIX) else None,
-    )
-    if not SIM_LUA.exists():
-        raise SystemExit("forever_sim 下载后仍找不到 sim.lua")
+    if not (SIM_LUA.exists() and FETCH_PY.exists()):
+        print("forever_sim: 下载上游 forever_sim ...")
+        tgz = SIM_ROOT / "forever_sim-upstream.tar.gz"
+        _download(UPSTREAM_URL, tgz)
+        _extract(
+            tgz,
+            UPSTREAM,
+            lambda rel: rel[len(UPSTREAM_SIM_PREFIX):] if rel.startswith(UPSTREAM_SIM_PREFIX) else None,
+        )
+        if not SIM_LUA.exists():
+            raise SystemExit("forever_sim 下载后仍找不到 sim.lua")
+    _apply_build_pin()
 
 
 def _cache_ready() -> bool:
@@ -101,7 +121,7 @@ def _cache_ready() -> bool:
 def ensure_cache() -> None:
     if _cache_ready():
         return
-    print("forever_sim: 下载/构建 1.60.1.70425 UI 源码与数据缓存（首次需要一分钟左右）...")
+    print(f"forever_sim: 下载/构建 {BUILD} UI 源码与数据缓存（首次需要一分钟左右）...")
     if not (UI / "Interface").exists():
         tgz = CACHE / "wow-ui-source.tgz"
         if not tgz.exists():

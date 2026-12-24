@@ -1,4 +1,4 @@
--- 技能池分组顺序：API 天赋组信息/点数由测试桩提供（70425 forever_sim 不模拟真实天赋提交），
+-- 技能池分组顺序：API 天赋组信息/点数由测试桩提供（forever_sim 不模拟真实天赋提交），
 -- 验证 Ding 的统计、排序、缓存与事件触发逻辑；不代表当前客户端真实返回值或事件投递。
 
 local H = dofile("_sim/helpers/editmode.lua")
@@ -119,5 +119,5 @@ scenario("skill pool order: 天赋组点数排序与事件触发", { blizzardBef
   expectOrder("窗口关闭时只更新缓存，重开显示新顺序 通用→敏锐→奇袭→战斗", "general,11572,11580,11573")
   C.Close()
 
-  print("  boundary: 70425 API/事件/C_Traits 均由测试桩提供；不是当前客户端实测")
+  print("  boundary: 71542 API/事件/C_Traits 均由测试桩提供；不是当前客户端实测")
 end)

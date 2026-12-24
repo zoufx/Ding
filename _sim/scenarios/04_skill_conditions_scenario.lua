@@ -1,6 +1,6 @@
 -- 死亡印记 / 绞喉的可测逻辑：条件分支、可见列表、连击点事件过滤。
 --
--- 边界：70425 的 forever_sim 不给 C_Spell 真实数据，且它在 sim.inCombat 时会把冷却 API
+-- 边界：固定 pin 的 forever_sim 不给 C_Spell 真实数据，且它在 sim.inCombat 时会把冷却 API
 -- 的整个返回表包成 secret（与当前客户端部分字段可读的行为不同）。因此这里用测试桩提供
 -- UnitPower / C_Spell / CDM / 目标状态；用 UnitAffectingCombat 桩表达 Ding 看到的战斗状态，
 -- 保持 sim.inCombat=false 让这些测试输入可读。这验证的是 Ding 的逻辑，不是当前客户端的
@@ -484,5 +484,5 @@ scenario("skills: 刺击/死亡印记/绞喉/割裂/切割条件及连击点事�
   comboPoints = 3
   assert(ghostlyReady() == true, "鬼魅攻击：3 连击点且目标无绞喉时就绪")
 
-  print("  boundary: 70425 API/事件/连击点/C_Traits 均由测试桩提供；不是当前客户端实测")
+  print("  boundary: 71542 API/事件/连击点/C_Traits 均由测试桩提供；不是当前客户端实测")
 end)

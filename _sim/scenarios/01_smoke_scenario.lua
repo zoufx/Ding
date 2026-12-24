@@ -1,4 +1,4 @@
-scenario("smoke: Ding 在 70425 UI 上加载", {}, function(sim)
+scenario("smoke: Ding 在 71542 UI 上加载", {}, function(sim)
   -- 夹具是潜行者技能；sim 默认玩家是战士，不改职业就查不到技能池。
   sim.world.player.classFile = "ROGUE"
   sim.world.player.classID = 4
