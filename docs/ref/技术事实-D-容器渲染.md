@@ -111,4 +111,4 @@
 - **“全部不显示”的候选**：`button:EnableMouse(false)`（或 `SetMouseMotionEnabled(false)`，`EnableMouse` 收录于手册 `SimpleScriptRegionAPI`）。原理：鼠标移动事件进不来 → intrinsic `OnEnter` 不触发 → 不弹提示。
   - **验证状态**：只在临时同模板容器的 `initializeFrame` 里验证“可调用、无报错”。**悬停是否真的没提示、Ding 真实按钮上是否允许、战斗中新建批次是否被拒，均未验证**；改代码前必须先实测。
 - **“全部显示”不可行**：按钮脚本不可替换；隐藏光环的身份（`auraInstanceID`/`spellId`）在受限上下文读不到（按钮 `IsShown()`/`GetPoint()` 实测返回 `<secret>`），自建 overlay 也无法定位/识别。
-- **FA 参考**：`_ref` 只剩 `ForeverAuras/Profiling.lua`、`SpellCooldown.lua`（`_ref/README.md` 记明其余副本已删），游戏 `Interface\AddOns` 未安装 ForeverAuras → 当前无源码可核对；若 FA 是自绘图标，其 `GameTooltip:SetSpellByID` 路径只对自建框体有效，管不到 AuraButton。
+- **FA 参考**：`_ref/FA/ForeverAuras` 是完整的 ForeverAuras 1.4.78 源码（另有 `ForeverAurasOptions` 等子目录；游戏 `Interface\AddOns` 未安装 ForeverAuras）。FA 图标是自绘框体：`RegionTypes/Icon.lua` 用自建 `tooltipFrame` 的 `OnEnter` → `Private.ShowMouseoverTooltip` → `GenericTrigger.SetToolTip`，后者调 `GameTooltip:SetSpellByID` / `SetUnitBuffByAuraInstanceID` 等；和客户端 AuraButton 的私有 mixin 不是一套，管不到 AuraButton。

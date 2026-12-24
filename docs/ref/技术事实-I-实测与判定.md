@@ -50,7 +50,7 @@
   2. `IsRuleReady`：`isActive=false` → 就绪；`isActive=true` → 先看 `GetSpellCooldownDuration(id, true):IsZero()`；
   3. 读不到 → 用缓存 `isOnGCD == true`；
   4. 不用阈值、不猜时间。
-- **代码**：`Core.UpdateCooldownGCD`、`Core.IsRuleReady`；参考 `_ref/ForeverAuras/SpellCooldown.lua`。
+- **代码**：`Core.UpdateCooldownGCD`、`Core.IsRuleReady`；参考 `_ref/FA/ForeverAuras/SpellCooldown.lua`。
 
 ### I7. 条件触发类 ready：`IsSpellUsable` 不含冷却
 
@@ -194,13 +194,13 @@
 - 客户端 DB2（1.60.1.71542）：潜行者职业树 `1111`；靴中剑 `TraitNode` `105750` → `TraitNodeXTraitNodeEntry` `127946`（`TraitNodeEntryID=130479`）→ `TraitNodeEntry` `130479`（`TraitDefinitionID=135280`、`MaxRanks=5`）；`TraitDefinition 135280` 的 `SpellID=1329286`。
 - **71542 非战斗实机**：`C_Traits.GetConfigIDByTreeID(1111)` 返回 **nil**，不能用于取当前配置；`C_ClassTalents.GetActiveConfigID()` 返回 `1240266`（number，非 secret），`C_Traits.GetConfigInfo(1240266).treeIDs={1111}`；`C_Traits.GetNodeInfo(1240266, 105750)` 可读，`ranksPurchased=5`、`maxRanks=5`、`activeRank=5`、`currentRank=5`，均非 secret。当前角色靴中剑 5/5。
 - `C_Traits.GetNodeInfo` 以错误 configID 调用会报 `bad argument #1 ... Usage: local nodeInfo = C_Traits.GetNodeInfo(configID, nodeID)`。
-- **未知**：战斗内、以及 `TRAIT_CONFIG_UPDATED` / `PLAYER_TALENT_UPDATE` 投递尚未实测。代码优先用 `C_ClassTalents.GetActiveConfigID()`，`C_Traits.GetConfigIDByTreeID` 只作后备。
+- **后续验收（2026-12-24 用户实机确认）**：战斗内读取以及 `TRAIT_CONFIG_UPDATED` / `PLAYER_TALENT_UPDATE` 投递已随刺击验收通过。代码优先用 `C_ClassTalents.GetActiveConfigID()`，`C_Traits.GetConfigIDByTreeID` 只作后备。
 
 ### I27. 切割（Slice and Dice）CDM 条目与自身光环（71542 只读实机）
 
 - 工坊只读实机（2026-12-22，build 1.60.1.71542）：用 `C_CooldownViewer.GetCooldownViewerCategorySet` 扫描非负类别，找到两条切割 CDM 条目：`200249`（category 0 Essential）与 `200248`（category 2 TrackedBuff）；`spellID` 都是 `6774`，`linkedSpellIDs` 都同时包含 `5171`、`6774`（顺序略有不同），技能名均为「切割」，`selfAura=true`、`hasAura=false`、`isActive` 当前不可靠，未发现仅命中 `5171` 的其他条目。
 - 客户端 DB2（1.60.1.71542）：`SkillLineAbility` 中潜行者（ClassMask 8、SkillLine 253）的切割只有 `5171`（等级 1）和 `6774`（等级 2，`SupercedesSpell=5171`）；`6434` 同名但没有 SkillLineAbility，不能加入技能池。两个强效等级都把攻击速度光环施加给施法者自身（`EffectAura=319`，`ImplicitTarget_0=1`），是自身增益，不是目标减益。
-- 结论：切割监控的 CDM 状态读 `auraDataUnit == "player"`，不能用 `"target"`；`Core.lua` 的 `SLICE_AND_DICE`（`cooldownID=200249`，同时按 `spellID/linkedSpellIDs` 匹配，兜底命中 `200248`）独立缓存/重试。`isActive` 不参与判定；实机只读时 `hasAura=false`，未实际施放验证 `auraDataUnit` 变化，列入待办真机验收。
+- 结论：切割监控的 CDM 状态读 `auraDataUnit == "player"`，不能用 `"target"`；`Core.lua` 的 `SLICE_AND_DICE`（`cooldownID=200249`，同时按 `spellID/linkedSpellIDs` 匹配，兜底命中 `200248`）独立缓存/重试。`isActive` 不参与判定；实机只读时 `hasAura=false`；相关显示验收已于 2026-12-24 通过用户实机验收。
 
 ### I28. 肾击 targetdebuff 实战验收（2026-12-22）
 
@@ -214,7 +214,7 @@
 - **三块节点**：树 `1111` 的 54 个节点都是单 entry，`ranksPurchased` 可读且非 secret。按 `posX` 明确分成三块（块内 4 列、x 间隔 600；跨块跳跃约 2200）：左块 `x=1020–2820` 17 个节点（冷血、毒针、毁伤、强化毒药等）对应 `skillGroups` 的 **奇袭**；中块 `x=5020–6820` 19 个节点（还击、剑刃乱舞、冲动、双武器专精等）对应 **战斗**；右块 `x=9080–10880` 18 个节点（预谋、鬼魅攻击、死亡印记、靴中剑、伺机待发等）对应 **敏锐**。节点 ID 清单登记在 `Rules.lua` 的 `ROGUE.skillGroups[*].talentNodeIDs`（17/19/18，共 54 个不重复）。
 - **当次点数**：逐节点读取 `C_Traits.GetNodeInfo(1240266, nodeID).ranksPurchased` 求和，奇袭 0、战斗 16、敏锐 31，总计 47 点（21 个节点已点）。因此按“投入点数倒序、同分按左→中→右”得到 **通用 → 敏锐 → 战斗 → 奇袭**；用户真机验收确认顺序和切换天赋重排正常。
 - **读取耗时（只读基准 20 次）**：遍历树 `1111` 的节点，每次 `pcall(C_Traits.GetNodeInfo, 1240266, nodeID)` 并累加 `ranksPurchased`：平均 `0.6342 ms`、中位 `0.6126 ms`、范围 `0.4714–0.9622 ms`，首次预热 `1.1384 ms`；累加始终 47，无 error、无 secret。顺序重算只在 `ADDON_LOADED` / `PLAYER_LOGIN` 和天赋事件后发生，结果进内存缓存；`C.Open()`、`Refresh()`、`BuildSkillPool` 不再读这些节点。
-- **一次切换天赋的只读事件探针（同一时间戳 `GetTime()=51018.081`）**：`PLAYER_TALENT_UPDATE`、`ACTIVE_COMBAT_CONFIG_CHANGED`、`PLAYER_SPECIALIZATION_CHANGED`、`SPELLS_CHANGED` 各 1 次；`TRAIT_CONFIG_UPDATED`、`TRAIT_NODE_CHANGED`、`TRAIT_NODE_CHANGED_PARTIAL`、`TRAIT_TREE_CHANGED`、`TRAIT_CONFIG_LIST_UPDATED`、`ACTIVE_PLAYER_SPECIALIZATION_CHANGED`、`TRAIT_CONFIG_CREATED`、`TRAIT_CONFIG_DELETED` 均为 0。据此顺序重算只监听 `ACTIVE_COMBAT_CONFIG_CHANGED`（切换已存天赋配置）和 `TRAIT_CONFIG_UPDATED`（同配置内改点保留；本轮切换未触发，改点场景尚未单独实测）；同一帧多事件用 `C_Timer.After(0)` 队列合并成一次计算。`PLAYER_TALENT_UPDATE` / `SPELLS_CHANGED` 只用于原有已学会状态刷新，不重算顺序。
+- **一次切换天赋的只读事件探针（同一时间戳 `GetTime()=51018.081`）**：`PLAYER_TALENT_UPDATE`、`ACTIVE_COMBAT_CONFIG_CHANGED`、`PLAYER_SPECIALIZATION_CHANGED`、`SPELLS_CHANGED` 各 1 次；`TRAIT_CONFIG_UPDATED`、`TRAIT_NODE_CHANGED`、`TRAIT_NODE_CHANGED_PARTIAL`、`TRAIT_TREE_CHANGED`、`TRAIT_CONFIG_LIST_UPDATED`、`ACTIVE_PLAYER_SPECIALIZATION_CHANGED`、`TRAIT_CONFIG_CREATED`、`TRAIT_CONFIG_DELETED` 均为 0。据此顺序重算只监听 `ACTIVE_COMBAT_CONFIG_CHANGED`（切换已存天赋配置）和 `TRAIT_CONFIG_UPDATED`（同配置内改点保留；本轮切换未触发，改点场景已于后续用户实机验收通过（2026-12-24））；同一帧多事件用 `C_Timer.After(0)` 队列合并成一次计算。`PLAYER_TALENT_UPDATE` / `SPELLS_CHANGED` 只用于原有已学会状态刷新，不重算顺序。
 
 ### I30. 天赋组信息与节点归属 API（71619 实测，2026-12-23）
 
@@ -222,4 +222,4 @@
 - **节点归属按展示 groupID 取，不要把 `groupIDs` 整体当成三个分支**：`C_Traits.GetTreeNodes(1111)` 返回 54 个升序节点；全部 `type=0`（Single）、`subTreeID=nil`、`subTreeActive=nil`。每个节点的 `groupIDs` 有 2–6 个元素，全树共出现 36 个不同 groupID（其中只有 11580/11573/11572 是展示组）；每个节点恰好包含这三个展示组 ID 中的一个，另 33 个内部小 group 的成员从不跨块。按展示 groupID 分：奇袭 17 个（x=1020–2820）、战斗 19 个（x=5020–6820）、敏锐 18 个（x=9080–10880），与 `posX` 分块完全一致。因此不用手写节点 ID，也不用 `posX` 猜归属：取 `GetGroupDisplayInfoByTreeID` 的 `groupID` 集合，匹配 `GetNodeInfo(configID, nodeID).groupIDs` 即可。
 - **点数读取**：54 个节点的 `ranksPurchased` 均为普通 number 且 `issecretvalue=false`，可正常累加；本次合计 47（奇袭 0 / 战斗 16 / 敏锐 31）。`posX`、`groupIDs` 元素也非 secret。
 - **实现**：`Config.lua` 的 `ReadTalentGroups` / `ComputeSkillGroupOrder` 按上述 API 现场计算（只读、不改静态 `Rules.lua`、不落盘），返回 `id/label/points/order` 的派生列表（通用固定第一，其余点数倒序，同分按 API `orderIndex`）；`Rules.lua` 已删除 `skillGroups` 与全部 `talentNodeIDs`，技能 `group` 直接写 `"general"` 或天赋组 ID。只有 `PLAYER_ENTERING_WORLD` 与 `PLAYER_TALENT_UPDATE` 触发 `C.RefreshTalentGroupOrder()`（`C_Timer.After(0)` 合帧）；`ADDON_LOADED` / `PLAYER_LOGIN` / `TRAIT_CONFIG_UPDATED` / `ACTIVE_COMBAT_CONFIG_CHANGED` / `SPELLS_CHANGED` 不触发。读取不完整时保留上次排序。
-- **切换配置事件（71619 只读 trace，2026-12-23 约 17:52:40–17:54:40）**：用户切换一次已保存天赋配置并切回，窗口内记录到两簇事件，相隔 6.516 秒。每簇都是 `PLAYER_TALENT_UPDATE`（无参数）、`ACTIVE_COMBAT_CONFIG_CHANGED`（configID 依次为 7336920、1240266）、`PLAYER_SPECIALIZATION_CHANGED`（`"player"`）、`SPELLS_CHANGED`（无参数）各一次；`TRAIT_CONFIG_UPDATED`、`TRAIT_NODE_CHANGED`、`TRAIT_NODE_CHANGED_PARTIAL`、`TRAIT_TREE_CHANGED`、`TRAIT_CONFIG_LIST_UPDATED`、`TRAIT_CONFIG_CREATED/DELETED`、`SELECTED_LOADOUT_CHANGED`、`PLAYER_LEVEL_UP` 等均 0 次。结论：本版本切换已保存天赋配置会触发 `PLAYER_TALENT_UPDATE`，不会触发 `TRAIT_CONFIG_UPDATED`；顺序重算只接 `PLAYER_TALENT_UPDATE`（以及进入世界）与实测一致。**学习/改点天赋**是否投递尚未实机验证，等角色升级能学习/改点后再确认；`forever_sim` 的 C_Traits/事件均为测试桩，只能验证 Ding 的处理逻辑，不能证明真实客户端的投递。
+- **切换配置事件（71619 只读 trace，2026-12-23 约 17:52:40–17:54:40）**：用户切换一次已保存天赋配置并切回，窗口内记录到两簇事件，相隔 6.516 秒。每簇都是 `PLAYER_TALENT_UPDATE`（无参数）、`ACTIVE_COMBAT_CONFIG_CHANGED`（configID 依次为 7336920、1240266）、`PLAYER_SPECIALIZATION_CHANGED`（`"player"`）、`SPELLS_CHANGED`（无参数）各一次；`TRAIT_CONFIG_UPDATED`、`TRAIT_NODE_CHANGED`、`TRAIT_NODE_CHANGED_PARTIAL`、`TRAIT_TREE_CHANGED`、`TRAIT_CONFIG_LIST_UPDATED`、`TRAIT_CONFIG_CREATED/DELETED`、`SELECTED_LOADOUT_CHANGED`、`PLAYER_LEVEL_UP` 等均 0 次。结论：本版本切换已保存天赋配置会触发 `PLAYER_TALENT_UPDATE`，不会触发 `TRAIT_CONFIG_UPDATED`；顺序重算只接 `PLAYER_TALENT_UPDATE`（以及进入世界）与实测一致。**学习/改点天赋**事件投递已于 2026-12-24 通过用户实机验收（见 `测试方法.md`）；`forever_sim` 的 C_Traits/事件均为测试桩，只能验证 Ding 的处理逻辑，不能证明真实客户端的投递。
