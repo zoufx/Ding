@@ -7,6 +7,7 @@ local READY_IDS = {
   1943, 8639, 8640, 11273, 11274, 11275,
   5171, 6774,
   1316709, 1325756, 1325757, 1325758,
+  13877, 13750,
 }
 
 local function makeAreas()
@@ -177,7 +178,7 @@ check("加载：旧 ns.fixed 已删除", NS.fixed == nil)
 check("加载：技能池按职业", NS.classRules.ROGUE ~= nil and NS.GetSkill("strike") ~= nil)
 local skillCount = 0
 for _ in pairs(NS.classRules.ROGUE.skills) do skillCount = skillCount + 1 end
-check("加载：盗贼技能池 18 个技能", skillCount == 18, skillCount)
+check("加载：盗贼技能池 20 个技能", skillCount == 20, skillCount)
 local ghostReadyRule = NS.GetSkill("ghostly_strike").modes.ready
 check("加载：mode 文案使用 description/cdmWarning 字段，不再使用 cdmHint",
   ghostReadyRule.description == "冷却就绪，技能可用，战斗中，目标可攻击，目标没有绞喉时显示"
@@ -1290,6 +1291,84 @@ CD_READY = false
 SPELL_USABLE[14183] = false
 check("预谋：冷却模式不加连击点条件",
   NS.IsSkillModeVisible(premeditationReady, "cooldown", premeditationReady.modes.cooldown) == true)
+
+-- 9d. 剑刃乱舞 / 冲动 / 闪避 / 疾跑：就绪、冷却复用预谋的通用逻辑，但不要求目标、不看连击点
+local selfSkillCases = {
+  { id = "blade_flurry", name = "剑刃乱舞", spell = 13877, auras = { 13877 },
+    group = 11573, order = 2 },
+  { id = "adrenaline_rush", name = "冲动", spell = 13750, auras = { 13750 },
+    group = 11573, order = 3 },
+  { id = "evasion", name = "闪避", spell = 5277, auras = { 5277 },
+    group = "general", order = 4 },
+  { id = "sprint", name = "疾跑", spell = 2983, auras = { 2983, 8696, 11305 },
+    group = "general", order = 5 },
+}
+for _, case in ipairs(selfSkillCases) do
+  local skill = NS.GetSkill(case.id)
+  local readyData, cooldownData = skill.modes.ready, skill.modes.cooldown
+  local auraIds = skill.modes.selfbuff and skill.modes.selfbuff.auraIDs or {}
+  local aurasOk = #auraIds == #case.auras
+  for i, auraId in ipairs(case.auras) do
+    if auraIds[i] ~= auraId then aurasOk = false end
+  end
+  local modeCount = 0
+  for _ in pairs(skill.modes) do modeCount = modeCount + 1 end
+  check(case.name .. "：归属、三模式与追踪光环静态规则",
+    skill.name == case.name and skill.group == case.group and skill.order == case.order
+    and skill.spells[1] == case.spell and modeCount == 3
+    and skill.modes.ready ~= nil and skill.modes.cooldown ~= nil and skill.modes.selfbuff ~= nil
+    and skill.modes.missing == nil and skill.modes.targetdebuff == nil and aurasOk
+    and readyData.combat == "all" and readyData.usable == true
+    and readyData.needTarget == nil and readyData.special == nil
+    and cooldownData.combat == "out" and cooldownData.usable == false
+    and cooldownData.needTarget == nil and cooldownData.special == nil)
+  resetState()
+  setLearned(skill.spells, true)
+  local function readyVisible()
+    return NS.IsSkillModeVisible(skill, "ready", readyData)
+  end
+  local function cooldownVisible()
+    return NS.IsSkillModeVisible(skill, "cooldown", cooldownData)
+  end
+  IN_COMBAT, UNITS = false, {}
+  CD_READY = true
+  COOLDOWN_ACTIVE[case.spell] = nil
+  SPELL_USABLE[case.spell] = true
+  COMBO_POINTS = 5
+  check(case.name .. "：非战斗、无目标、5 连击点时仍就绪", readyVisible() == true)
+  IN_COMBAT = true
+  check(case.name .. "：战斗中仍就绪", readyVisible() == true)
+  setUnit("target", "GUID-FRIEND", "FRIEND")
+  IS_FRIEND, CAN_ATTACK, TARGET_DEAD = true, false, true
+  check(case.name .. "：友方死亡目标不影响就绪", readyVisible() == true)
+  UNITS = {}
+  IS_FRIEND, CAN_ATTACK, TARGET_DEAD = false, true, false
+  SPELL_USABLE[case.spell] = false
+  check(case.name .. "：不可用时隐藏就绪", readyVisible() == false)
+  SPELL_USABLE[case.spell] = true
+  SPELL_NO_POWER[case.spell] = true
+  check(case.name .. "：noPower 时隐藏就绪", readyVisible() == false)
+  SPELL_NO_POWER[case.spell] = nil
+  CD_READY = false
+  check(case.name .. "：冷却中隐藏就绪", readyVisible() == false)
+  check(case.name .. "：战斗中隐藏冷却", cooldownVisible() == false)
+  IN_COMBAT = false
+  SPELL_USABLE[case.spell] = false
+  COMBO_POINTS = 5
+  check(case.name .. "：非战斗冷却中显示，不检查可用、不看连击点", cooldownVisible() == true)
+  setUnit("target", "GUID-FRIEND", "FRIEND")
+  IS_FRIEND, CAN_ATTACK, TARGET_DEAD = true, false, true
+  check(case.name .. "：友方死亡目标不影响冷却", cooldownVisible() == true)
+  UNITS = {}
+  IS_FRIEND, CAN_ATTACK, TARGET_DEAD = false, true, false
+  CD_READY = true
+  check(case.name .. "：冷却结束后隐藏冷却", cooldownVisible() == false)
+  resetState()
+  setLearned(skill.spells, false)
+  CD_READY = true
+  check(case.name .. "：未学会时就绪、冷却都隐藏",
+    readyVisible() == false and cooldownVisible() == false)
+end
 
 -- 11. 同帧事件合并
 resetState()

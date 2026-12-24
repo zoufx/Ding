@@ -166,6 +166,36 @@ ns.classRules = {
           },
         },
       },
+
+      blade_flurry = {
+        name = "剑刃乱舞",
+        group = 11573,
+        order = 2,
+        spells = { 13877 },
+        modes = {
+          [ns.Mode.READY] = { combat = "all", usable = true, description = "冷却就绪，技能可用时显示" },
+          [ns.Mode.COOLDOWN] = { combat = "out", usable = false, description = "冷却中，非战斗时显示" },
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 13877 },
+            description = "获得剑刃乱舞效果时显示，效果结束即消失",
+          },
+        },
+      },
+
+      adrenaline_rush = {
+        name = "冲动",
+        group = 11573,
+        order = 3,
+        spells = { 13750 },
+        modes = {
+          [ns.Mode.READY] = { combat = "all", usable = true, description = "冷却就绪，技能可用时显示" },
+          [ns.Mode.COOLDOWN] = { combat = "out", usable = false, description = "冷却中，非战斗时显示" },
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 13750 },
+            description = "获得冲动效果时显示，效果结束即消失",
+          },
+        },
+      },
   
       premeditation = {
         name = "预谋",
@@ -329,6 +359,8 @@ ns.classRules = {
         order = 5,
         spells = { 2983, 8696, 11305 },
         modes = {
+          [ns.Mode.READY] = { combat = "all", usable = true, description = "冷却就绪，技能可用时显示" },
+          [ns.Mode.COOLDOWN] = { combat = "out", usable = false, description = "冷却中，非战斗时显示" },
           [ns.Mode.SELF_BUFF] = {
             auraIDs = { 2983, 8696, 11305 },
             description = "获得疾跑效果时显示，效果结束即消失",
@@ -342,6 +374,8 @@ ns.classRules = {
         order = 4,
         spells = { 5277 },
         modes = {
+          [ns.Mode.READY] = { combat = "all", usable = true, description = "冷却就绪，技能可用时显示" },
+          [ns.Mode.COOLDOWN] = { combat = "out", usable = false, description = "冷却中，非战斗时显示" },
           [ns.Mode.SELF_BUFF] = {
             auraIDs = { 5277 },
             description = "获得闪避效果时显示，效果结束即消失",

@@ -12,7 +12,8 @@ scenario("skills: 刺击/死亡印记/绞喉/割裂/切割条件及连击点事�
   local G = sim.G
   H.prepareRogue(sim)
 
-  local learned = { [1329549] = true, [1316709] = true, [11289] = true, [11275] = true, [5171] = true, [14183] = true, [14278] = true }
+  local learned = { [1329549] = true, [1316709] = true, [11289] = true, [11275] = true, [5171] = true, [14183] = true, [14278] = true,
+    [13877] = true, [13750] = true, [5277] = true, [2983] = true }
   G.IsSpellKnown = function(id) return learned[id] == true end
 
   local inCombat = false
@@ -407,6 +408,57 @@ scenario("skills: 刺击/死亡印记/绞喉/割裂/切割条件及连击点事�
   cooldownActive[14183] = nil
   comboPoints = 3
   assert(premeditationReady() == true, "预谋：恢复就绪条件后显示")
+
+  -- 剑刃乱舞 / 冲动 / 闪避 / 疾跑：就绪、冷却同预谋通用逻辑，但不要求目标、不看连击点。
+  local realTarget = sim.world.units.target
+  sim.world.units.target = {
+    name = "友方阵亡目标", guid = "Creature-0-0000-0000-00002", level = 60,
+    friendly = true, dead = true,
+  }
+  local selfSkillCases = {
+    { id = "blade_flurry", name = "剑刃乱舞", spell = 13877 },
+    { id = "adrenaline_rush", name = "冲动", spell = 13750 },
+    { id = "evasion", name = "闪避", spell = 5277 },
+    { id = "sprint", name = "疾跑", spell = 2983 },
+  }
+  for _, case in ipairs(selfSkillCases) do
+    local skill = ns.GetSkill(case.id)
+    assert(skill ~= nil, case.name .. "：技能应存在")
+    local function readyVisible()
+      return ns.IsSkillModeVisible(skill, "ready", skill.modes.ready)
+    end
+    local function cooldownVisible()
+      return ns.IsSkillModeVisible(skill, "cooldown", skill.modes.cooldown)
+    end
+    usable[case.spell] = true
+    noPower[case.spell] = nil
+    cooldownActive[case.spell] = nil
+    comboPoints = 5
+    inCombat = false
+    assert(readyVisible() == true, case.name .. "：无目标要求，非战斗、5 连击点仍就绪")
+    inCombat = true
+    assert(readyVisible() == true, case.name .. "：战斗中就绪不受限制")
+    usable[case.spell] = false
+    assert(readyVisible() == false, case.name .. "：不可用时隐藏就绪")
+    usable[case.spell] = true
+    noPower[case.spell] = true
+    assert(readyVisible() == false, case.name .. "：noPower 时隐藏就绪")
+    noPower[case.spell] = nil
+    cooldownActive[case.spell] = true
+    assert(readyVisible() == false, case.name .. "：冷却中隐藏就绪")
+    assert(cooldownVisible() == false, case.name .. "：战斗中隐藏冷却")
+    inCombat = false
+    usable[case.spell] = false
+    assert(cooldownVisible() == true, case.name .. "：非战斗冷却中显示，不检查可用、不看连击点")
+    usable[case.spell] = true
+    cooldownActive[case.spell] = nil
+    assert(cooldownVisible() == false, case.name .. "：冷却结束后隐藏冷却")
+    assert(readyVisible() == true, case.name .. "：恢复就绪条件后显示")
+  end
+  usable[13877], usable[13750], usable[5277], usable[2983] = nil, nil, nil, nil
+  sim.world.units.target = realTarget
+  inCombat = true
+  cooldownActive[14183] = nil
 
   -- 绞喉：连击点事件直接驱动显隐；鬼魅攻击不共用这个连击点门槛。
   setFrameActive(garroteFrame, false)

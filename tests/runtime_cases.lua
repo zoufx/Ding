@@ -182,6 +182,32 @@ fire("UNIT_AURA", "player", nil, nil)
 advance(0.1)
 check("运行：玩家光环事件只经自身 CDM 输入更新切割", #visibleSkills("area_rt_slice") == 0)
 
+-- 3c. 剑刃乱舞 / 冲动 / 闪避 / 疾跑：就绪、冷却不依赖目标、光环与连击点。
+resetCase({ area("area_rt_self", "skill", {
+  { skill = "blade_flurry", mode = "ready" },
+  { skill = "adrenaline_rush", mode = "cooldown" },
+  { skill = "evasion", mode = "ready" },
+  { skill = "sprint", mode = "cooldown" },
+}) })
+for _, id in ipairs({ 13877, 13750, 5277, 2983, 8696, 11305 }) do LEARNED[id] = true end
+NS.RefreshLearned()
+CD_READY = true
+R:Reconcile({ allowPoisonCheck = false, forceDraw = true })
+check("运行：四个技能就绪/冷却不挂目标、光环、连击点输入",
+  R.watchers["blade_flurry:ready"] ~= nil and R.watchers["adrenaline_rush:cooldown"] ~= nil
+  and R.watchers["evasion:ready"] ~= nil and R.watchers["sprint:cooldown"] ~= nil
+  and R.inputUsers["target:unit"] == nil and not isRegistered("target")
+  and not isRegistered("power") and not isRegistered("aura_target") and not isRegistered("aura_player"))
+local bladeReadyInputs = R.watchers["blade_flurry:ready"].inputs
+local rushCooldownInputs = R.watchers["adrenaline_rush:cooldown"].inputs
+check("运行：就绪需要冷却和可用，冷却只额外需要战斗状态",
+  bladeReadyInputs["cooldown:blade_flurry"] == true and bladeReadyInputs["usable:blade_flurry"] == true
+  and bladeReadyInputs["target:unit"] == nil and bladeReadyInputs["combo:player"] == nil
+  and rushCooldownInputs["cooldown:adrenaline_rush"] == true
+  and rushCooldownInputs["usable:adrenaline_rush"] == nil
+  and rushCooldownInputs["combat:player"] == true and rushCooldownInputs["target:unit"] == nil
+  and rushCooldownInputs["combo:player"] == nil)
+
 -- 4. 只有 track：不建 Watcher、不挂高频通道；容器仍拿候选。
 resetCase({ area("area_rt_track", "track", { { skill = "sap", mode = "selfbuff" } }) })
 LEARNED[2070] = true

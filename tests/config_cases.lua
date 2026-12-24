@@ -149,7 +149,9 @@ local EXPECTED_SKILL_TIPS = {
     },
   },
   sprint = {
-    name = "疾跑", areas = "追踪", modes = {
+    name = "疾跑", areas = "技能 | 追踪", modes = {
+      { key = "ready", label = "就绪", body = "冷却就绪，技能可用时显示" },
+      { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
       { key = "selfbuff", label = "追踪", body = "获得疾跑效果时显示，效果结束即消失" },
     },
   },
@@ -179,8 +181,24 @@ local EXPECTED_SKILL_TIPS = {
     },
   },
   evasion = {
-    name = "闪避", areas = "追踪", modes = {
+    name = "闪避", areas = "技能 | 追踪", modes = {
+      { key = "ready", label = "就绪", body = "冷却就绪，技能可用时显示" },
+      { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
       { key = "selfbuff", label = "追踪", body = "获得闪避效果时显示，效果结束即消失" },
+    },
+  },
+  blade_flurry = {
+    name = "剑刃乱舞", areas = "技能 | 追踪", modes = {
+      { key = "ready", label = "就绪", body = "冷却就绪，技能可用时显示" },
+      { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
+      { key = "selfbuff", label = "追踪", body = "获得剑刃乱舞效果时显示，效果结束即消失" },
+    },
+  },
+  adrenaline_rush = {
+    name = "冲动", areas = "技能 | 追踪", modes = {
+      { key = "ready", label = "就绪", body = "冷却就绪，技能可用时显示" },
+      { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
+      { key = "selfbuff", label = "追踪", body = "获得冲动效果时显示，效果结束即消失" },
     },
   },
   sap = {
@@ -394,7 +412,7 @@ CURSOR_X, CURSOR_Y = 0, 0
 TOOLTIP = { shown = false, owner = nil, lines = {} }
 SettingsPanel.shown = true
 
--- 配置页用例显式把 18 个预置技能都设为已学；需要验证「未学会」的用例再逐项改 LEARNED。
+-- 配置页用例显式把 20 个预置技能都设为已学；需要验证「未学会」的用例再逐项改 LEARNED。
 local function setSkillLearned(skillId, learned)
   local skill = NS.GetSkill(skillId)
   for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = learned end
@@ -559,7 +577,7 @@ check("界面：技能池页不再显示页面标题，说明段移到内容顶�
   and UI.poolDescription.lastPoint.relativeTo == UI.rightContent
   and UI.poolDescription.lastPoint.point == "TOPLEFT"
   and UI.poolDescription.lastPoint.x == 0 and UI.poolDescription.lastPoint.y == -2)
-check("配置：首页展示当前职业全部 18 个预置技能", #UI.poolCells == 18, #UI.poolCells)
+check("配置：首页展示当前职业全部 20 个预置技能", #UI.poolCells == 20, #UI.poolCells)
 local poolNames = {}
 for _, cell in ipairs(UI.poolCells) do
   local skill = cell._dingTooltipSkill
@@ -630,7 +648,7 @@ check("界面：滚动位置复位后滑块回到顶端", THIN:GetValue() == 0)
 local EXPECTED_SKILL_GROUPS = {
   [GROUP_GENERAL] = { "slice_and_dice", "strike", "kidney_shot", "evasion", "sprint", "sap", "gouge", "blind", "cheap_shot", "poison" },
   [GROUP_ASSASSINATION] = { "cold_blood", "poison_needle" },
-  [GROUP_COMBAT] = { "riposte" },
+  [GROUP_COMBAT] = { "riposte", "blade_flurry", "adrenaline_rush" },
   [GROUP_SUBTLETY] = { "garrote", "rupture", "ghostly_strike", "premeditation", "death_mark" },
 }
 local ROGUE_RULES = NS.GetClassRules("ROGUE")
@@ -674,7 +692,7 @@ for groupId, expectedIds in pairs(EXPECTED_SKILL_GROUPS) do
     groupMismatch[#groupMismatch + 1] = groupId .. " 数量 " .. tostring(actualCount) .. "/" .. #expectedIds
   end
 end
-check("分组：18 个技能的归属与确认一致、每个技能只归一组", #groupMismatch == 0 and groupedTotal == 18,
+check("分组：20 个技能的归属与确认一致、每个技能只归一组", #groupMismatch == 0 and groupedTotal == 20,
   table.concat(groupMismatch, ", "))
 local function skillsOfGroup(groupId)
   local list = {}
@@ -746,14 +764,14 @@ for i, cell in ipairs(UI.poolCells) do
   if cell ~= orderedCells[i] then poolOrderOk = false end
 end
 check("首页分组：四组标题都是同一套原生可折叠标题栏、默认展开，组间顺排",
-  poolHeadersOk and #UI.poolCells == 18)
+  poolHeadersOk and #UI.poolCells == 20)
 check("首页分组：每组网格 5 列（左留白 15），高度按行数；格子按 Rules 的 order 归属顺序排列",
   poolLayoutOk
   and #skillsOfGroup(GROUP_GENERAL) == 10 and #skillsOfGroup(GROUP_ASSASSINATION) == 2
-  and #skillsOfGroup(GROUP_COMBAT) == 1 and #skillsOfGroup(GROUP_SUBTLETY) == 5
+  and #skillsOfGroup(GROUP_COMBAT) == 3 and #skillsOfGroup(GROUP_SUBTLETY) == 5
   and poolCell("slice_and_dice") ~= nil and next(UI.poolEmptySlots) == nil)
-check("首页分组：18 个图标按 通用→奇袭→战斗→敏锐 的组顺序排列",
-  poolOrderOk and #orderedCells == 18 and #UI.poolCells == 18)
+check("首页分组：20 个图标按 通用→奇袭→战斗→敏锐 的组顺序排列",
+  poolOrderOk and #orderedCells == 20 and #UI.poolCells == 20)
 
 -- 折叠：点击标题只收起该组图标，组间锚点和滚动内容高度随展开/收起变化；状态只记在本次会话。
 click(UI.poolHeaders[GROUP_ASSASSINATION])
@@ -762,7 +780,7 @@ check("折叠：点击奇袭标题收起该组，箭头/网格/状态同步，�
   and UI.poolHeaders[GROUP_ASSASSINATION].collapsed == true
   and UI.poolHeaders[GROUP_ASSASSINATION].Right.atlas == "Options_ListExpand_Right"
   and UI.poolGrids[GROUP_ASSASSINATION]:IsShown() == false
-  and #UI.poolCells == 16 and poolCell("cold_blood") == nil and poolCell("poison_needle") == nil
+  and #UI.poolCells == 18 and poolCell("cold_blood") == nil and poolCell("poison_needle") == nil
   and NS.GetSkill("cold_blood").group == GROUP_ASSASSINATION)
 check("折叠：收起后下一个标题紧接前一个标题下方，滚动内容高度随之上移",
   UI.poolHeaders[GROUP_COMBAT].lastPoint.relativeTo == UI.poolHeaders[GROUP_ASSASSINATION]
@@ -775,17 +793,17 @@ C.Refresh()
 check("折叠：本次会话内刷新后奇袭仍保持收起，标题仍是原生折叠箭头",
   C.poolCollapsed[GROUP_ASSASSINATION] == true and UI.poolHeaders[GROUP_ASSASSINATION].collapsed == true
   and UI.poolHeaders[GROUP_ASSASSINATION].Right.atlas == "Options_ListExpand_Right"
-  and UI.poolGrids[GROUP_ASSASSINATION]:IsShown() == false and #UI.poolCells == 16)
+  and UI.poolGrids[GROUP_ASSASSINATION]:IsShown() == false and #UI.poolCells == 18)
 click(UI.poolHeaders[GROUP_ASSASSINATION])
-check("折叠：再次点击展开奇袭，恢复 18 个图标与原布局",
+check("折叠：再次点击展开奇袭，恢复 20 个图标与原布局",
   C.poolCollapsed[GROUP_ASSASSINATION] == nil and UI.poolHeaders[GROUP_ASSASSINATION].collapsed == false
   and UI.poolHeaders[GROUP_ASSASSINATION].Right.atlas == "Options_ListExpand_Right_Expanded"
-  and UI.poolGrids[GROUP_ASSASSINATION]:IsShown() == true and #UI.poolCells == 18
+  and UI.poolGrids[GROUP_ASSASSINATION]:IsShown() == true and #UI.poolCells == 20
   and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554)
 click(UI.poolHeaders[GROUP_GENERAL])
 check("折叠：收起第一组通用后，奇袭标题紧接通用标题下方（16 间距）且通用图标隐藏",
   C.poolCollapsed[GROUP_GENERAL] == true and UI.poolHeaders[GROUP_GENERAL].collapsed == true
-  and UI.poolGrids[GROUP_GENERAL]:IsShown() == false and #UI.poolCells == 8
+  and UI.poolGrids[GROUP_GENERAL]:IsShown() == false and #UI.poolCells == 10
   and UI.poolHeaders[GROUP_ASSASSINATION].lastPoint.relativeTo == UI.poolHeaders[GROUP_GENERAL]
   and UI.poolHeaders[GROUP_ASSASSINATION].lastPoint.relativePoint == "BOTTOMLEFT"
   and UI.poolHeaders[GROUP_ASSASSINATION].lastPoint.x == 0
@@ -794,13 +812,13 @@ check("折叠：收起第一组通用后，奇袭标题紧接通用标题下方�
 click(UI.poolHeaders[GROUP_GENERAL])
 check("折叠：再次点击展开通用，四组全部展开且布局恢复",
   C.poolCollapsed[GROUP_GENERAL] == nil and UI.poolHeaders[GROUP_GENERAL].collapsed == false
-  and UI.poolGrids[GROUP_GENERAL]:IsShown() == true and #UI.poolCells == 18
+  and UI.poolGrids[GROUP_GENERAL]:IsShown() == true and #UI.poolCells == 20
   and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554
   and UI.rightScrollBar:IsShown() == true)
 
--- 空组：临时把还击从战斗组拿走，验证没有技能时仍显示战斗标题栏、展开为空槽位。
-local riposteSkill = NS.GetSkill("riposte")
-riposteSkill.group = GROUP_GENERAL
+-- 空组：临时把战斗组技能全部拿走，验证没有技能时仍显示战斗标题栏、展开为空槽位。
+local combatSkillIds = { "riposte", "blade_flurry", "adrenaline_rush" }
+for _, id in ipairs(combatSkillIds) do NS.GetSkill(id).group = GROUP_ASSASSINATION end
 C.Refresh()
 local emptyCombat = UI.poolEmptySlots[GROUP_COMBAT]
 check("空组：战斗组没有技能时仍显示标题栏，展开时放一枚原生 cdm-empty 空槽位",
@@ -815,7 +833,7 @@ check("空组：战斗组没有技能时仍显示标题栏，展开时放一枚�
   and type(emptyCombat.scripts.OnEnter) == "function" and type(emptyCombat.scripts.OnLeave) == "function"
   and emptyCombat.scripts.OnClick == nil and emptyCombat.scripts.OnMouseUp == nil
   and emptyCombat.scripts.OnDragStart == nil
-  and #UI.poolCells == 18 and poolCell("riposte") ~= nil and countKeys(UI.poolEmptySlots) == 1)
+  and #UI.poolCells == 20 and poolCell("riposte") ~= nil and countKeys(UI.poolEmptySlots) == 1)
 click(UI.poolHeaders[GROUP_COMBAT])
 check("空组：空组也可收起，收起时箭头切换、网格与空槽位隐藏",
   C.poolCollapsed[GROUP_COMBAT] == true and UI.poolHeaders[GROUP_COMBAT].collapsed == true
@@ -826,10 +844,11 @@ check("空组：再次展开恢复空槽位",
   C.poolCollapsed[GROUP_COMBAT] == nil and UI.poolHeaders[GROUP_COMBAT].collapsed == false
   and UI.poolGrids[GROUP_COMBAT]:IsShown() == true and UI.poolEmptySlots[GROUP_COMBAT] ~= nil
   and UI.poolEmptySlots[GROUP_COMBAT]._empty == true and UI.poolEmptySlots[GROUP_COMBAT]._icon.atlas == "cdm-empty")
-riposteSkill.group = GROUP_COMBAT
+for _, id in ipairs(combatSkillIds) do NS.GetSkill(id).group = GROUP_COMBAT end
 C.Refresh()
-check("空组：还击恢复战斗组后重新显示图标、空槽位消失",
-  poolCell("riposte") ~= nil and UI.poolEmptySlots[GROUP_COMBAT] == nil and #UI.poolCells == 18
+check("空组：战斗组技能全部恢复后重新显示图标、空槽位消失",
+  poolCell("riposte") ~= nil and poolCell("blade_flurry") ~= nil and poolCell("adrenaline_rush") ~= nil
+  and UI.poolEmptySlots[GROUP_COMBAT] == nil and #UI.poolCells == 20
   and UI.poolDescription.lastPoint.y == -2 and UI.rightContent.size[2] == 554)
 
 local ghostCell = poolCell("ghostly_strike")
@@ -871,7 +890,7 @@ for _, skill in ipairs(NS.Areas.Skills()) do
   hover(cell, false)
   poolTipChecked = poolTipChecked + 1
 end
-check("配置：技能池完整文案覆盖 18 个技能", poolTipChecked == 18, tostring(poolTipChecked))
+check("配置：技能池完整文案覆盖 20 个技能", poolTipChecked == 20, tostring(poolTipChecked))
 local missingModeCopy = {}
 for _, skill in ipairs(NS.Areas.Skills()) do
   for _, support in ipairs(NS.Areas.SkillSupport(skill)) do
@@ -915,7 +934,7 @@ check("文案：底部说明区为不随技能池变化的静态总概念",
   UI.noteText:GetText() == FOOTER_CONCEPT)
 
 SlashCmdList["DING"]("")
-check("配置：已打开时再次 /ding 不重建窗口", C.frame:IsShown() and #UI.poolCells == 18)
+check("配置：已打开时再次 /ding 不重建窗口", C.frame:IsShown() and #UI.poolCells == 20)
 
 -- 1b. 设置页和快捷键。
 check("设置页：加载时只注册一个 Ding 插件分类",
@@ -1618,14 +1637,14 @@ check("配置：窗口改动直接进入角色存档表，不新建独立状态"
   and #DingCharacterDB.areas == 2)
 check("配置：关闭重开后数据与列表仍一致", (function()
   C.Close(); C.Open()
-  return #NS.Areas.List() == 2 and #UI.areaRows == 2 and UI.poolCells and #UI.poolCells == 18
+  return #NS.Areas.List() == 2 and #UI.areaRows == 2 and UI.poolCells and #UI.poolCells == 20
 end)())
 
 -- 11. 未学会：技能池和区域页都可查看/配置，图标灰显；运行时技能判定仍忽略。
 setSkillLearned("ghostly_strike", false)
 fire("SPELLS_CHANGED")
 check("未学会：SPELLS_CHANGED 让开着的技能池刷新，未学会图标仍在池中且置灰",
-  C.view == "pool" and #UI.poolCells == 18
+  C.view == "pool" and #UI.poolCells == 20
   and poolCell("ghostly_strike") ~= nil
   and poolCell("ghostly_strike").textures[1].desaturated == true
   and poolCell("kidney_shot").textures[1].desaturated == false)
