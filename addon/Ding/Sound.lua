@@ -13,7 +13,8 @@ local options = {
   { id = "02_sword_ring", file = "02_sword_ring.ogg", label = "02_sword_ring" },
   { id = "03_bell_ring", file = "03_bell_ring.ogg", label = "03_bell_ring" },
   { id = "04_xylophone", file = "04_xylophone.ogg", label = "04_xylophone" },
-  { id = "05_sword_scrape", file = "05_sword_scrape.ogg", label = "05_sword_scrape" },
+  { id = "05_sale_chime", file = "05_sale_chime.ogg", label = "05_sale_chime" },
+  { id = "06_kalimba_pluck", file = "06_kalimba_pluck.ogg", label = "06_kalimba_pluck" },
 }
 local byId = {}
 for _, option in ipairs(options) do

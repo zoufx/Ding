@@ -97,11 +97,14 @@ end
 prepareRuntime({}, {})
 check("音效：默认无音效配置", SND.Get("strike", "ready") == nil)
 local options = SND.GetOptions()
-check("音效：固定 5 个有序选项", #options == 5
+check("音效：固定 6 个有序选项", #options == 6
   and options[1].id == "01_ding" and options[1].label == "01_ding"
-  and options[5].id == "05_sword_scrape")
+  and options[5].id == "05_sale_chime" and options[5].label == "05_sale_chime"
+  and options[6].id == "06_kalimba_pluck" and options[6].label == "06_kalimba_pluck")
 check("音效：白名单校验与未知值拒绝",
   SND.IsValid("01_ding") and not SND.IsValid("unknown")
+  and not SND.IsValid("05_sword_scrape")
+  and SND.IsValid("05_sale_chime") and SND.IsValid("06_kalimba_pluck")
   and SND.Set("strike", "ready", "unknown") == false and SND.Get("strike", "ready") == nil)
 SND.Set("strike", "ready", "02_sword_ring")
 check("音效：当前方案按技能+模式保存", SND.Get("strike", "ready") == "02_sword_ring"
@@ -287,14 +290,15 @@ local soundMenu = root.buttons[2]
 check("音效界面：显示区技能右键保留分配项并增加音效子菜单",
   #root.buttons == 2 and root.buttons[1].text == "分配到不显示"
   and soundMenu and soundMenu.text == "音效")
-check("音效界面：音效子菜单为无+5个单选", #soundMenu.radios == 6
+check("音效界面：音效子菜单为无+6个单选", #soundMenu.radios == 7
   and soundMenu.radios[1].text == "无"
   and soundMenu.radios[2].text == "01_ding"
-  and soundMenu.radios[6].text == "05_sword_scrape"
+  and soundMenu.radios[6].text == "05_sale_chime"
+  and soundMenu.radios[7].text == "06_kalimba_pluck"
   and soundMenu.radios[1].isSelected() == true
   and soundMenu.radios[2].isSelected() == false)
-check("音效界面：5 个音效行都有试听按钮",
-  #SOUND_PREVIEW_BUTTONS == 5
+check("音效界面：6 个音效行都有试听按钮",
+  #SOUND_PREVIEW_BUTTONS == 6
   and SOUND_PREVIEW_BUTTONS[1].tooltipText == "试听"
   and SOUND_PREVIEW_BUTTONS[1].textureName == SND.BADGE_TEXTURE)
 SOUND_FILES_PLAYED = {}
