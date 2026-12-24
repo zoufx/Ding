@@ -12,6 +12,7 @@ Libs\LibEditMode\embed.xml
 Data.lua
 Rules.lua
 Core.lua
+Sound.lua
 Runtime.lua
 Areas.lua
 Schemes.lua

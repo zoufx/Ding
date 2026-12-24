@@ -1848,11 +1848,12 @@ local tileForMenu = assert(modeTile(UI.shownTiles, "premeditation", "ready"))
 local menuCountBefore = #MENU_OPENED
 local tileMouseUp = assert(tileForMenu:GetScript("OnMouseUp"))
 tileMouseUp(tileForMenu, "RightButton", true)
-check("右键：显示区图标打开原生上下文菜单，仅含「分配到不显示」一项",
+check("右键：显示区技能图标菜单保留「分配到不显示」并增加「音效」入口",
   #MENU_OPENED == menuCountBefore + 1
   and MENU_OPENED[#MENU_OPENED].owner == tileForMenu
-  and #MENU_OPENED[#MENU_OPENED].root.buttons == 1
-  and MENU_OPENED[#MENU_OPENED].root.buttons[1].text == "分配到不显示")
+  and #MENU_OPENED[#MENU_OPENED].root.buttons == 2
+  and MENU_OPENED[#MENU_OPENED].root.buttons[1].text == "分配到不显示"
+  and MENU_OPENED[#MENU_OPENED].root.buttons[2].text == "音效")
 local hiddenTileForMenu = assert(modeTile(UI.hiddenTiles, "kidney_shot", "cooldown"))
 local menuCountBeforeHidden = #MENU_OPENED
 hiddenTileForMenu:GetScript("OnMouseUp")(hiddenTileForMenu, "RightButton", true)

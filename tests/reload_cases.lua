@@ -56,6 +56,9 @@ check("重载：原布局的显隐和显示项保持",
 check("重载：保存的位置直接用于代理",
   E.GetProxy("area_2").lastPoint and E.GetProxy("area_2").lastPoint.x == 12
   and E.GetProxy("area_2").lastPoint.y == -34)
+check("重载：当前方案音效配置恢复",
+  NS.Sound.Get("strike", "ready") == "01_ding"
+  and NS.Sound.Get("riposte", "ready") == "02_sword_ring")
 
 SlashCmdList["DING"]("")
 check("重载：/ding 仍从技能池首页打开", C.frame:IsShown() and C.view == "pool" and #UI.areaRows == 2)
@@ -71,6 +74,8 @@ check("重载：区域页恢复保存的显示顺序",
   and UI.shownTiles[1]._skillId == "strike"
   and UI.shownTiles[1]._caption:GetText() == "就绪"
   and UI.shownTiles[2]._skillId == "riposte"
+  and UI.shownTiles[1]._soundBadge ~= nil
+  and UI.shownTiles[2]._soundBadge ~= nil
   and #UI.hiddenTiles == #NS.Areas.EligibleOptions("skill") - 2)
 check("重载：预览继续服从布局的 maxCount 截断", #((E.GetProxy("area_2").preview or {}).textures or {}) == 1)
 

@@ -493,16 +493,25 @@ function R:Flush()
   for key, w in pairs(self.watchers) do if w.dirty then dirtyKeys[#dirtyKeys + 1] = key end end
   if #dirtyKeys == 0 then return end
 
-  local dirtyAreas, touched = {}, {}
+  local dirtyAreas, touched, newlyTrue = {}, {}, {}
   for _, key in ipairs(dirtyKeys) do
     local w = self.watchers[key]
     if w and w.dirty then
       local old = w.value
       local new = ns.IsSkillModeVisible(w.skill, w.mode, w.data) == true
       w.value, w.dirty = new, false
+      if new and not old then
+        newlyTrue[#newlyTrue + 1] = w
+      end
       if new ~= old or (new and w.mode == ns.Mode.COOLDOWN) then
         for entry in pairs(w.areas or {}) do touched[entry] = true end
       end
+    end
+  end
+
+  if ns.Sound and #newlyTrue > 0 then
+    for _, w in ipairs(newlyTrue) do
+      pcall(ns.Sound.PlayFor, w.skill.id, w.mode)
     end
   end
 

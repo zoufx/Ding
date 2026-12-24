@@ -16,6 +16,7 @@ local function NormalizeScheme(data)
   if type(data) ~= "table" then data = {} end
   if type(data.areas) ~= "table" then data.areas = {} end
   if type(data.areaLayout) ~= "table" then data.areaLayout = {} end
+  data.sounds = ns.Sound.NormalizeMap(data.sounds)
   data.nextAreaId = math.max(1, math.floor(tonumber(data.nextAreaId) or 1))
   return data
 end
@@ -89,12 +90,14 @@ function S.Switch(name)
   char.otherSchemes[oldName] = {
     areas = char.areas,
     areaLayout = char.areaLayout,
+    sounds = ns.Sound.NormalizeMap(char.sounds),
     nextAreaId = char.nextAreaId,
   }
   char.otherSchemes[name] = nil
   char.activeScheme = name
   char.areas = target.areas
   char.areaLayout = target.areaLayout
+  char.sounds = target.sounds
   char.nextAreaId = target.nextAreaId
   NotifySwitch()
   return true
@@ -105,7 +108,7 @@ function S.Create(name)
   local valid, err = S.ValidateName(name)
   if not valid then return nil, err end
   if Count(char) >= MAX_SCHEMES then return nil, "最多 5 个方案。" end
-  char.otherSchemes[valid] = { areas = {}, areaLayout = {}, nextAreaId = 1 }
+  char.otherSchemes[valid] = { areas = {}, areaLayout = {}, sounds = {}, nextAreaId = 1 }
   return S.Switch(valid)
 end
 
@@ -119,6 +122,7 @@ function S.Copy(sourceName, newName)
   char.otherSchemes[valid] = {
     areas = ns.CopyTable(source.areas),
     areaLayout = ns.CopyTable(source.areaLayout),
+    sounds = ns.CopyTable(source.sounds or {}),
     nextAreaId = source.nextAreaId,
   }
   return true
@@ -158,7 +162,7 @@ function S.Delete(name)
 end
 
 -- 导入用：只新增非当前方案，不主动切换（照原生 CDM 的导入/复制行为）。
-function S.AddImported(name, areas, areaLayout, nextAreaId)
+function S.AddImported(name, areas, areaLayout, nextAreaId, sounds)
   local char = ns.GetCharacterDB()
   local valid, err = S.ValidateName(name)
   if not valid then return nil, err end
@@ -166,6 +170,7 @@ function S.AddImported(name, areas, areaLayout, nextAreaId)
   char.otherSchemes[valid] = NormalizeScheme({
     areas = ns.CopyTable(areas or {}),
     areaLayout = ns.CopyTable(areaLayout or {}),
+    sounds = ns.CopyTable(sounds or {}),
     nextAreaId = nextAreaId,
   })
   return true

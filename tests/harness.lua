@@ -30,6 +30,11 @@ SOUNDS_PLAYED = {}
 function PlaySound(id)
   SOUNDS_PLAYED[#SOUNDS_PLAYED + 1] = id
 end
+SOUND_FILES_PLAYED = {}
+function PlaySoundFile(path, channel)
+  SOUND_FILES_PLAYED[#SOUND_FILES_PLAYED + 1] = { path = path, channel = channel }
+  return true
+end
 STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 CustomAuraContainerAuraProcessingPolicy = { None = 0, ProcessAura = 1 }
 Enum = {
@@ -61,18 +66,53 @@ function NineSliceUtil.ApplyLayout(container, userLayout, textureKit)
   container._nineSliceKit = textureKit
 end
 MenuUtil = {}
-function MenuUtil.CreateContextMenu(owner, builder)
-  local root = { buttons = {}, radios = {} }
-  function root:CreateButton(text, callback)
-    self.buttons[#self.buttons + 1] = { text = text, callback = callback }
+local function AddMenuElementMethods(item)
+  item.buttons = item.buttons or {}
+  item.radios = item.radios or {}
+  item.dividers = item.dividers or 0
+  function item:CreateButton(text, callback)
+    local child = { text = text, callback = callback }
+    AddMenuElementMethods(child)
+    self.buttons[#self.buttons + 1] = child
+    return child
   end
-  function root:CreateRadio(text, isSelected, setSelected, value)
-    self.radios[#self.radios + 1] = {
+  function item:CreateRadio(text, isSelected, setSelected, value)
+    local child = {
       text = text, isSelected = isSelected, setSelected = setSelected, value = value,
     }
+    AddMenuElementMethods(child)
+    self.radios[#self.radios + 1] = child
+    return child
   end
+  function item:CreateDivider()
+    self.dividers = self.dividers + 1
+  end
+  function item:AddInitializer(fn)
+    if type(fn) == "function" then
+      fn(CreateFrame("Button"), self, nil)
+    end
+  end
+  return item
+end
+function MenuUtil.CreateContextMenu(owner, builder)
+  local root = AddMenuElementMethods({ buttons = {}, radios = {} })
   builder(owner, root)
   MENU_OPENED[#MENU_OPENED + 1] = { owner = owner, root = root }
+end
+SOUND_PREVIEW_BUTTONS = {}
+MenuTemplates = {}
+function MenuTemplates.AttachUtilityButton(parent, textureName, width, height)
+  local button = CreateFrame("Button", nil, parent)
+  button.textureName = textureName
+  button:SetSize(width or 16, height or 16)
+  SOUND_PREVIEW_BUTTONS[#SOUND_PREVIEW_BUTTONS + 1] = button
+  return button
+end
+function MenuTemplates.SetUtilityButtonTooltipText(button, text)
+  button.tooltipText = text
+end
+function MenuTemplates.SetUtilityButtonClickHandler(button, handler)
+  button:SetScript("OnClick", handler)
 end
 DRAGGED_ITEM = { pickups = {}, clears = 0 }
 function CooldownViewerDraggedItem_Pickup(id)

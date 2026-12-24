@@ -24,4 +24,8 @@ DingCharacterDB = {
       },
     },
   },
+  sounds = {
+    ["strike:ready"] = "01_ding",
+    ["riposte:ready"] = "02_sword_ring",
+  },
 }

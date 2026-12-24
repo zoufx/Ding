@@ -443,8 +443,13 @@ function T.NormalizeImport(raw)
     local suffix = tonumber(area.id:match("^area_(%d+)$"))
     if suffix and suffix + 1 > nextAreaId then nextAreaId = suffix + 1 end
   end
+  local sounds, soundErr = ns.Sound.NormalizeMap(raw.sounds, true)
+  if not sounds then return nil, soundErr end
   local name = raw.name and raw.name:match("^%s*(.-)%s*$") or nil
-  return { name = name, areas = areas, areaLayout = areaLayout, nextAreaId = nextAreaId }
+  return {
+    name = name, areas = areas, areaLayout = areaLayout,
+    sounds = sounds, nextAreaId = nextAreaId,
+  }
 end
 
 function T.GetExistingLayoutNames()
@@ -488,6 +493,7 @@ function T.ExportScheme(name)
     name = name,
     areas = ns.CopyTable(data.areas or {}),
     areaLayout = ns.CopyTable(data.areaLayout or {}),
+    sounds = ns.CopyTable(data.sounds or {}),
     nextAreaId = data.nextAreaId or 1,
   })
 end
@@ -511,7 +517,8 @@ function T.ApplyImport(plan, name, ignoreMissing)
   if ignoreMissing and plan.missing then
     for _, layoutName in ipairs(plan.missing) do areaLayout[layoutName] = nil end
   end
-  return ns.Schemes.AddImported(name, plan.payload.areas, areaLayout, plan.payload.nextAreaId)
+  return ns.Schemes.AddImported(name, plan.payload.areas, areaLayout,
+    plan.payload.nextAreaId, ns.CopyTable(plan.payload.sounds or {}))
 end
 
 return T

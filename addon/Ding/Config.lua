@@ -8,6 +8,7 @@ ns.Config = C
 local A = ns.Areas
 local S = ns.Schemes
 local T = ns.Transfer
+local SND = ns.Sound
 
 local TYPE_LABEL = {}
 for _, def in ipairs(ns.AreaTypeDefs) do TYPE_LABEL[def.value] = def.label end
@@ -371,6 +372,7 @@ local OpenSchemeRenameDialog
 local OpenSchemeDeleteDialog
 local OpenSchemeImportDialog
 local OpenSchemeExportDialog
+local OpenSoundCleanupDialog
 local BuildSchemeDialog
 local NewSectionHeader
 local NewEmptyModeSlot
@@ -755,6 +757,34 @@ local function ScheduleAreaRefresh()
   end)
 end
 
+local function HandleRemovedSoundRefs(refs)
+  if not refs or #refs == 0 then return end
+  local pending, seen = {}, {}
+  for _, ref in ipairs(refs) do
+    local skillId, mode = ref and ref.skill, ref and ref.mode
+    local key = SND.Key(skillId, mode)
+    if key and not seen[key] and SND.Get(skillId, mode) then
+      seen[key] = true
+      local stillUsed = false
+      for _, area in ipairs(A.List()) do
+        for _, assoc in ipairs(area.skills or {}) do
+          if assoc.skill == skillId and assoc.mode == mode then
+            stillUsed = true
+            break
+          end
+        end
+        if stillUsed then break end
+      end
+      if stillUsed then
+        pending[#pending + 1] = { skill = skillId, mode = mode }
+      else
+        SND.Clear(skillId, mode)
+      end
+    end
+  end
+  if #pending > 0 then OpenSoundCleanupDialog(pending) end
+end
+
 local function FindNearestShownTile(x, y)
   local bestTile, bestIndex = nil, nil
   local nearestVertical, nearestHorizontal = math.huge, math.huge
@@ -848,9 +878,13 @@ CommitDrag = function()
   local area = A.Find(drag.areaId)
   local hover = drag.hover
   local ok, err = true, nil
+  local removedRef
   if area and hover then
     if hover.kind == "hidden" then
-      if drag.source == "shown" then ok, err = A.RemoveSkill(area.id, drag.index) end
+      if drag.source == "shown" then
+        removedRef = { skill = drag.skillId, mode = drag.mode }
+        ok, err = A.RemoveSkill(area.id, drag.index)
+      end
     elseif hover.kind == "shownAppend" then
       if drag.source == "hidden" then
         ok, err = A.AddSkill(area.id, drag.skillId, drag.mode)
@@ -876,6 +910,7 @@ CommitDrag = function()
   end
   ClearDrag()
   ScheduleAreaRefresh()
+  if ok and removedRef then HandleRemovedSoundRefs({ removedRef }) end
 end
 
 HandleGlobalMouseUp = function(button)
@@ -911,11 +946,14 @@ NewSectionHeader = function(parent, text, width, collapsed, onToggle)
 end
 
 local function RemoveSkillFromShown(area, index)
+  local assoc = area.skills and area.skills[index]
+  local removedRef = assoc and { skill = assoc.skill, mode = assoc.mode } or nil
   local ok, err = A.RemoveSkill(area.id, index)
   if not ok and err then
     C.ShowTransientError(err)
     PlayUISound("COOLDOWN_LAYOUT_MANAGER_PLACEMENT_ERROR")
   end
+  if ok and removedRef then HandleRemovedSoundRefs({ removedRef }) end
   ScheduleAreaRefresh()
 end
 
@@ -928,12 +966,55 @@ local function AddSkillToShown(area, skillId, mode)
   ScheduleAreaRefresh()
 end
 
+local function AddSoundPreviewButton(row, soundId)
+  if type(row.AddInitializer) ~= "function" or type(MenuTemplates) ~= "table"
+      or type(MenuTemplates.AttachUtilityButton) ~= "function" then
+    return
+  end
+  row:AddInitializer(function(button)
+    local preview = MenuTemplates.AttachUtilityButton(button, SND.BADGE_TEXTURE, 16, 16)
+    if not preview then return end
+    if preview.SetPoint then preview:SetPoint("RIGHT", button, "RIGHT", -4, 0) end
+    if MenuTemplates.SetUtilityButtonTooltipText then
+      pcall(MenuTemplates.SetUtilityButtonTooltipText, preview, "试听")
+    end
+    if MenuTemplates.SetUtilityButtonClickHandler then
+      pcall(MenuTemplates.SetUtilityButtonClickHandler, preview, function()
+        SND.Play(soundId)
+      end)
+    end
+  end)
+end
+
 local function OpenShownTileMenu(tile, area, index)
   if type(MenuUtil) ~= "table" or type(MenuUtil.CreateContextMenu) ~= "function" then return end
   MenuUtil.CreateContextMenu(tile, function(_, rootDescription)
     rootDescription:CreateButton("分配到不显示", function()
       RemoveSkillFromShown(area, index)
     end)
+    local assoc = area.skills and area.skills[index]
+    local skill = assoc and ns.GetSkill(assoc.skill)
+    if area.type == ns.AreaType.SKILL and skill and A.CanMonitor(area.type, skill, assoc.mode) then
+      if type(rootDescription.CreateDivider) == "function" then rootDescription:CreateDivider() end
+      local soundMenu = rootDescription:CreateButton("音效")
+      if soundMenu and type(soundMenu.CreateRadio) == "function" then
+        soundMenu:CreateRadio("无", function()
+          return SND.Get(assoc.skill, assoc.mode) == nil
+        end, function()
+          SND.Set(assoc.skill, assoc.mode, nil)
+          ScheduleAreaRefresh()
+        end, "")
+        for _, option in ipairs(SND.GetOptions()) do
+          local row = soundMenu:CreateRadio(option.label, function()
+            return SND.Get(assoc.skill, assoc.mode) == option.id
+          end, function()
+            SND.Set(assoc.skill, assoc.mode, option.id)
+            ScheduleAreaRefresh()
+          end, option.id)
+          if row then AddSoundPreviewButton(row, option.id) end
+        end
+      end
+    end
   end)
 end
 
@@ -958,6 +1039,16 @@ local function NewModeTile(parent, area, skillId, mode, source, index)
   icon:SetPoint("TOP", tile, "TOP", 0, -2)
   icon:SetTexture(SkillIcon(skill))
   icon:SetDesaturated(not usable or not learned)
+  local soundId = source == "shown" and area.type == ns.AreaType.SKILL
+    and usable and SND.Get(skillId, mode) or nil
+  if soundId then
+    local badge = tile:CreateTexture(nil, "OVERLAY")
+    badge:SetTexture(SND.BADGE_TEXTURE)
+    badge:SetSize(13, 13)
+    badge:SetPoint("TOPRIGHT", icon, "TOPRIGHT", 0, -1)
+    tile._soundBadge = badge
+  end
+  tile._soundId = soundId
   local caption = tile:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   caption:SetPoint("TOP", icon, "BOTTOM", 0, -1)
   caption:SetWidth(ICON_CELL_W)
@@ -1367,6 +1458,10 @@ local function BuildDeleteDialog()
   text:SetWordWrap(true)
   if d.error then ModalError(d.error) end
   FinishModalButtons("删除", function()
+    local removedRefs = {}
+    for _, assoc in ipairs(area.skills or {}) do
+      removedRefs[#removedRefs + 1] = { skill = assoc.skill, mode = assoc.mode }
+    end
     local before = A.List()
     local index
     for i, item in ipairs(before) do if item.id == d.areaId then index = i; break end end
@@ -1382,7 +1477,28 @@ local function BuildDeleteDialog()
     end
     CloseDialog()
     Refresh()
+    HandleRemovedSoundRefs(removedRefs)
   end)
+end
+
+local function BuildSoundCleanupDialog()
+  local d = C.dialog
+  local entries = d and d.entries or {}
+  if #entries == 0 then CloseDialog(); return end
+  local host = ui.modalPanel
+  local desc = SetModalLayerTitle("检测到相同技能配置",
+    "当前方案的其他位置仍有相同技能和模式的提醒，这些配置共用音效。是否清掉这些提醒的音效？", 200)
+  local count = Track(host, NewLabel(host, "GameFontHighlight",
+    "受影响的配置：" .. tostring(#entries) .. " 项", COLOR.text, MODAL_WIDTH - 40))
+  count:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -16)
+  count:SetJustifyH("LEFT")
+  FinishModalButtons("清掉全部音效", function()
+    for _, entry in ipairs(entries) do
+      SND.Clear(entry.skill, entry.mode)
+    end
+    CloseDialog()
+    ScheduleAreaRefresh()
+  end, "保留音效")
 end
 
 local function ClearModalWidgets()
@@ -1403,6 +1519,8 @@ BuildModal = function()
     BuildCreateOrRenameDialog()
   elseif C.dialog.kind == "delete" then
     BuildDeleteDialog()
+  elseif C.dialog.kind == "sound_cleanup" then
+    BuildSoundCleanupDialog()
   elseif type(C.dialog.kind) == "string" and C.dialog.kind:match("^scheme_") then
     BuildSchemeDialog()
   end
@@ -1450,6 +1568,12 @@ OpenDeleteDialog = function(areaId)
   if A.IsEditing() then C.ShowTransientError("请先退出编辑模式。"); return end
   if not A.Find(areaId) then return end
   C.dialog = { kind = "delete", areaId = areaId }
+  BuildModal()
+end
+
+OpenSoundCleanupDialog = function(entries)
+  if type(entries) ~= "table" or #entries == 0 then return end
+  C.dialog = { kind = "sound_cleanup", entries = entries }
   BuildModal()
 end
 
