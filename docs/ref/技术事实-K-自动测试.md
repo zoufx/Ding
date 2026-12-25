@@ -50,6 +50,8 @@ python tools\run-sim.py _sim\scenarios\01_smoke_scenario.lua
   - `_sim/scenarios/05_scheme_switch_scenario.lua`：方案新建/切换后代理注销重建、预览、默认位置隔离，退出未保存回滚；2026-12-24 起用 `sim:savedState()` + `sim:reload()` 验证切到第二方案后真实重载只恢复该方案的区域/代理。
   - `_sim/scenarios/06_scheme_ui_scenario.lua`：2026-12-24 起通过 `sim:slashCommands("Ding")` / `sim:slash("/ding")` 验证实际命令入口打开配置，用 `sim:pressEscape()` 验证关闭；检查方案下拉、导出弹窗、编码文本、EditBox 宽度 > 0 与 `HasFocus`。
   - `_sim/scenarios/07_skill_pool_order_scenario.lua`：天赋组点数排序与事件触发（2026-12-23 新增，C_Traits 与事件为测试桩）。
+  - `_sim/scenarios/08_sound_scenario.lua`：用 `PlaySoundFile` 测试桩验证技能区域音效只在 Watcher 从假变真时播一次、被 `maxCount` 截掉仍响、连续为真/重新对账不重复。
+  - `_sim/scenarios/09_aura_sound_scenario.lua`：用 `C_UnitAuras.AddAuraSound` / `RemoveAuraSound` 测试桩验证追踪/目标区域音效注册：可见区域按全部 `auraIDs` 注册（player/target、Added、Master、throttleSeconds=1）、重复对账不增删、隐藏撤销/恢复重注册、配置预览遮挡撤销/退出重注册；不是客户端 API 行为验证（客户端证据见 `技术事实-A` A7）。
 - 加新场景：放 `_sim/scenarios/<名字>_scenario.lua`，用全局 `scenario("名字", { 选项 }, function(sim) ... end)`；运行器自动加两个 Forever 补丁（含 `sim:reload()` 客户端）、注册 `addon/Ding`、结束后跑 `expectNoErrors("Ding")` / GamepadTaint / StrandedWaits。需要 ActionBar 用选项 `blizzardBeforeLogin = { "Blizzard_ActionBar" }`。夹具 `savedVariables = "_sim/fixtures/areas.lua"` 必须**返回** `{ DingDB=..., DingCharacterDB=... }` 的表。
 - 为什么这样最方便：一条 Python 命令覆盖“下载/缓存 UI+数据 → 启动真实暴雪 UI → 载入 Ding + LibEditMode → 跑场景 → 清理”的流程；场景是普通 Lua 文件；不需要开游戏、不需要按键模拟、不占用户状态。首次装好后单次场景约 2-9s。
 - 产物/缓存都在 `_sim/` 与 `_id_cache/`，不是插件内容；清理它们不影响游戏内 Ding。

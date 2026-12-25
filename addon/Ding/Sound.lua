@@ -106,4 +106,77 @@ function S.PlayFor(skillId, mode)
   return S.Play(soundId)
 end
 
+-- 追踪/目标区域的音效由客户端光环事件触发，注册句柄只在本次界面会话有效。
+local AURA_SOUND_UNITS = {
+  [ns.AreaType.TRACK] = "player",
+  [ns.AreaType.TARGET] = "target",
+}
+local auraSoundIDs = {}
+
+local function AuraSoundAPIReady()
+  return type(C_UnitAuras) == "table"
+    and type(C_UnitAuras.AddAuraSound) == "function"
+    and type(C_UnitAuras.RemoveAuraSound) == "function"
+end
+
+local function BuildDesiredAuraSounds()
+  local desired = {}
+  local layoutName = ns.GetActiveLayoutName()
+  for _, area in ipairs(ns.GetCharacterDB().areas) do
+    local unitToken = type(area) == "table" and AURA_SOUND_UNITS[area.type] or nil
+    if unitToken and not ns.IsAreaHidden(area.id, layoutName) then
+      for _, assoc in ipairs(area.skills or {}) do
+        local skill = ns.GetSkill(assoc.skill)
+        if skill and ns.Areas and ns.Areas.CanMonitor(area.type, skill, assoc.mode) then
+          local soundId = S.Get(assoc.skill, assoc.mode)
+          local option = soundId and byId[soundId]
+          local data = skill.modes[assoc.mode]
+          if option and data then
+            for _, auraID in ipairs(data.auraIDs or {}) do
+              desired[unitToken .. "|" .. tostring(auraID) .. "|" .. soundId] = {
+                unitToken = unitToken,
+                spellID = auraID,
+                soundFileName = option.path,
+              }
+            end
+          end
+        end
+      end
+    end
+  end
+  return desired
+end
+
+function S.ClearAuraSounds()
+  if AuraSoundAPIReady() then
+    for _, id in pairs(auraSoundIDs) do
+      pcall(C_UnitAuras.RemoveAuraSound, id)
+    end
+  end
+  auraSoundIDs = {}
+end
+
+function S.SyncAuraSounds()
+  if not AuraSoundAPIReady() then return end
+  local desired = BuildDesiredAuraSounds()
+  for key, id in pairs(auraSoundIDs) do
+    if not desired[key] then
+      pcall(C_UnitAuras.RemoveAuraSound, id)
+      auraSoundIDs[key] = nil
+    end
+  end
+  for key, info in pairs(desired) do
+    if auraSoundIDs[key] == nil then
+      local ok, id = pcall(C_UnitAuras.AddAuraSound, Enum.UnitAuraSoundTrigger.Added, {
+        unitToken = info.unitToken,
+        spellID = info.spellID,
+        soundFileName = info.soundFileName,
+        outputChannel = "Master",
+        throttleSeconds = 1,
+      })
+      if ok and type(id) == "number" then auraSoundIDs[key] = id end
+    end
+  end
+end
+
 return S

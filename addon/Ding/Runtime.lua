@@ -351,6 +351,7 @@ function R:Reconcile(opts)
   if runtimeSuppressed then
     self:ClearWatchers()
     self.suppressed = true
+    if ns.Sound and ns.Sound.ClearAuraSounds then pcall(ns.Sound.ClearAuraSounds) end
     local layoutName = ns.GetActiveLayoutName()
     local oldMap = self.entries or {}
     local newOrder, newMap, dirty = {}, {}, {}
@@ -441,6 +442,7 @@ function R:Reconcile(opts)
     if kind == "cooldown" and not oldInputUsers[key] then ClearGCDForSkill(ns.GetSkill(skillId)) end
   end
   self:SyncHotChannels()
+  if ns.Sound and ns.Sound.SyncAuraSounds then pcall(ns.Sound.SyncAuraSounds) end
 
   local poison = self.watchers["poison:missing"]
   if opts.allowPoisonCheck ~= false and poison and poison.inputs["poison:weapon"]

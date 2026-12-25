@@ -198,6 +198,144 @@ fire("SPELL_UPDATE_USABLE")
 advance(0.1)
 check("音效：未配置音效时条件成立仍无声", #SOUND_FILES_PLAYED == 0)
 
+-- 2b. 追踪/目标区域：按当前方案、当前布局的可见关联注册 C_UnitAuras 光环音效。
+local function typedArea(id, areaType, skills)
+  return { id = id, type = areaType, name = id, skills = skills }
+end
+
+local function countAuraAdds(spellID, unitToken, path)
+  local count = 0
+  for _, add in ipairs(AURA_SOUND_ADDS) do
+    if add.info.spellID == spellID and add.info.unitToken == unitToken
+        and (path == nil or add.info.soundFileName == path) then
+      count = count + 1
+    end
+  end
+  return count
+end
+
+local function auraAddByID(id)
+  for _, add in ipairs(AURA_SOUND_ADDS) do
+    if add.id == id then return add end
+  end
+end
+
+prepareRuntime({
+  typedArea("area_t1", "track", {
+    { skill = "sap", mode = "selfbuff" },
+    { skill = "evasion", mode = "selfbuff" },
+  }),
+  typedArea("area_g1", "target", {
+    { skill = "death_mark", mode = "targetdebuff" },
+  }),
+}, { test = {} })
+SND.Set("sap", "selfbuff", "01_ding")
+SND.Set("evasion", "selfbuff", "02_sword_ring")
+SND.Set("death_mark", "targetdebuff", "03_bell_ring")
+ResetAuraSoundStub()
+R:Reconcile({ allowPoisonCheck = false, forceDraw = true })
+local auraAddArgsOk = #AURA_SOUND_ADDS == 8
+for _, add in ipairs(AURA_SOUND_ADDS) do
+  if add.trigger ~= Enum.UnitAuraSoundTrigger.Added
+      or add.info.outputChannel ~= "Master"
+      or add.info.throttleSeconds ~= 1 then
+    auraAddArgsOk = false
+  end
+end
+check("光环音效：可见的追踪/目标关联注册全部 auraIDs，track→player、target→target",
+  auraAddArgsOk
+  and countAuraAdds(1324482, "player", options[1].path) == 1
+  and countAuraAdds(1324483, "player", options[1].path) == 1
+  and countAuraAdds(1324484, "player", options[1].path) == 1
+  and countAuraAdds(5277, "player", options[2].path) == 1
+  and countAuraAdds(1316709, "target", options[3].path) == 1
+  and countAuraAdds(1325756, "target", options[3].path) == 1
+  and countAuraAdds(1325757, "target", options[3].path) == 1
+  and countAuraAdds(1325758, "target", options[3].path) == 1)
+
+R:Reconcile({ allowPoisonCheck = false })
+check("光环音效：重复对账不重复注册也不撤销",
+  #AURA_SOUND_ADDS == 8 and #AURA_SOUND_REMOVES == 0)
+
+DingCharacterDB.areaLayout.test.area_t1 = { hidden = true }
+R:Reconcile({ allowPoisonCheck = false })
+local auraHiddenRemovedOk = #AURA_SOUND_REMOVES == 4
+for _, id in ipairs(AURA_SOUND_REMOVES) do
+  local add = auraAddByID(id)
+  if not add or add.info.unitToken ~= "player" then auraHiddenRemovedOk = false end
+end
+check("光环音效：当前布局隐藏的追踪区域撤销注册，目标区域保留",
+  auraHiddenRemovedOk and #AURA_SOUND_ADDS == 8)
+
+DingCharacterDB.areaLayout.test.area_t1 = nil
+R:Reconcile({ allowPoisonCheck = false })
+check("光环音效：区域恢复可见后重新注册",
+  #AURA_SOUND_ADDS == 12 and #AURA_SOUND_REMOVES == 4)
+
+SND.Set("sap", "selfbuff", "04_xylophone")
+R:Reconcile({ allowPoisonCheck = false })
+check("光环音效：换音效后撤销旧注册并按新音频文件注册",
+  #AURA_SOUND_REMOVES == 7 and #AURA_SOUND_ADDS == 15
+  and countAuraAdds(1324482, "player", options[4].path) == 1
+  and countAuraAdds(1324483, "player", options[4].path) == 1
+  and countAuraAdds(1324484, "player", options[4].path) == 1)
+
+SND.Set("sap", "selfbuff", nil)
+R:Reconcile({ allowPoisonCheck = false })
+check("光环音效：选无后撤销该技能的注册",
+  #AURA_SOUND_REMOVES == 10 and #AURA_SOUND_ADDS == 15)
+
+NS.Areas.RemoveSkill("area_g1", 1)
+check("光环音效：移除关联后撤销对应注册",
+  #AURA_SOUND_REMOVES == 14 and #AURA_SOUND_ADDS == 15)
+
+SND.ClearAuraSounds()
+prepareRuntime({
+  typedArea("area_t1", "track", { { skill = "sap", mode = "selfbuff" } }),
+  typedArea("area_t2", "track", { { skill = "sap", mode = "selfbuff" } }),
+}, { test = {} })
+SND.Set("sap", "selfbuff", "01_ding")
+ResetAuraSoundStub()
+R:Reconcile({ allowPoisonCheck = false, forceDraw = true })
+check("光环音效：同一技能+模式多处配置只注册一次",
+  #AURA_SOUND_ADDS == 3 and #AURA_SOUND_REMOVES == 0,
+  "adds=" .. tostring(#AURA_SOUND_ADDS) .. " removes=" .. tostring(#AURA_SOUND_REMOVES))
+
+DingCharacterDB.areaLayout.test.area_t1 = { hidden = true }
+R:Reconcile({ allowPoisonCheck = false })
+check("光环音效：一处隐藏但另一处仍可见时保留注册",
+  #AURA_SOUND_ADDS == 3 and #AURA_SOUND_REMOVES == 0)
+
+DingCharacterDB.areaLayout.test.area_t2 = { hidden = true }
+R:Reconcile({ allowPoisonCheck = false })
+check("光环音效：所有使用它的区域都隐藏后撤销",
+  #AURA_SOUND_ADDS == 3 and #AURA_SOUND_REMOVES == 3)
+
+DingCharacterDB.areaLayout.test = {}
+R:Reconcile({ allowPoisonCheck = false })
+E.configPreviewOpen = true
+R:Reconcile({ allowPoisonCheck = false })
+check("光环音效：配置预览/编辑遮挡时撤销全部注册",
+  #AURA_SOUND_ADDS == 6 and #AURA_SOUND_REMOVES == 6)
+E.configPreviewOpen = false
+R:Reconcile({ allowPoisonCheck = false })
+check("光环音效：退出遮挡后重新注册",
+  #AURA_SOUND_ADDS == 9 and #AURA_SOUND_REMOVES == 6)
+
+DingCharacterDB.otherSchemes["第二"] = {
+  areas = { typedArea("area_b1", "target", { { skill = "cheap_shot", mode = "targetdebuff" } }) },
+  areaLayout = { test = {} },
+  sounds = { ["cheap_shot:targetdebuff"] = "05_sale_chime" },
+  nextAreaId = 2,
+}
+check("光环音效：切换到另一方案后撤销旧方案注册并注册新方案音效",
+  S.Switch("第二") == true
+  and #AURA_SOUND_ADDS == 10 and #AURA_SOUND_REMOVES == 9
+  and countAuraAdds(1833, "target", options[5].path) == 1)
+check("光环音效：切回原方案恢复原注册",
+  S.Switch("默认") == true
+  and #AURA_SOUND_ADDS == 13 and #AURA_SOUND_REMOVES == 10)
+
 -- 3. 方案内独立保存、复制、切换、重命名与删除。
 DingCharacterDB = {
   areas = { soundArea("area_1", {}) }, areaLayout = {},
@@ -273,7 +411,7 @@ check("导入导出音效：未知音效整单拒绝", badPlan({ ["strike:ready"
 check("导入导出音效：非字符串值整单拒绝", badPlan({ ["strike:ready"] = 123 }, "音效"))
 check("导入导出音效：非对象结构整单拒绝", badPlan({ "01_ding" }, "音效"))
 
--- 5. 区域窗口：右键子菜单、试听、共享角标、track/target 不开放。
+-- 5. 区域窗口：右键子菜单、试听、共享角标（含 track/target）。
 resetConfig({
   soundArea("area_1", {
     { skill = "strike", mode = "ready" },
@@ -330,8 +468,10 @@ C.Refresh()
 local trackTile = assert(modeTile(UI.shownTiles, "sap", "selfbuff"))
 trackTile:GetScript("OnMouseUp")(trackTile, "RightButton", true)
 root = MENU_OPENED[#MENU_OPENED].root
-check("音效界面：追踪区域不显示角标也不提供音效菜单",
-  trackTile._soundBadge == nil and #root.buttons == 1 and root.buttons[1].text == "分配到不显示")
+check("音效界面：追踪区域也显示角标并提供音效菜单",
+  trackTile._soundBadge ~= nil and #root.buttons == 2
+  and root.buttons[1].text == "分配到不显示" and root.buttons[2].text == "音效"
+  and #root.buttons[2].radios == 7)
 
 -- 6. 清理：有共享音效且其他位置仍用 → 弹窗；清掉/保留；最后一次/未配置自动处理。
 resetConfig({

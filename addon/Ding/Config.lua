@@ -994,7 +994,7 @@ local function OpenShownTileMenu(tile, area, index)
     end)
     local assoc = area.skills and area.skills[index]
     local skill = assoc and ns.GetSkill(assoc.skill)
-    if area.type == ns.AreaType.SKILL and skill and A.CanMonitor(area.type, skill, assoc.mode) then
+    if skill and A.CanMonitor(area.type, skill, assoc.mode) then
       if type(rootDescription.CreateDivider) == "function" then rootDescription:CreateDivider() end
       local soundMenu = rootDescription:CreateButton("音效")
       if soundMenu and type(soundMenu.CreateRadio) == "function" then
@@ -1039,8 +1039,7 @@ local function NewModeTile(parent, area, skillId, mode, source, index)
   icon:SetPoint("TOP", tile, "TOP", 0, -2)
   icon:SetTexture(SkillIcon(skill))
   icon:SetDesaturated(not usable or not learned)
-  local soundId = source == "shown" and area.type == ns.AreaType.SKILL
-    and usable and SND.Get(skillId, mode) or nil
+  local soundId = source == "shown" and usable and SND.Get(skillId, mode) or nil
   if soundId then
     local badge = tile:CreateTexture(nil, "OVERLAY")
     badge:SetTexture(SND.BADGE_TEXTURE)

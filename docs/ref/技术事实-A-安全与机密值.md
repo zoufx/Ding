@@ -52,4 +52,25 @@
 - **现在怎么做**：Ding 不再调用 `CopyToClipboard`；「导出」打开弹窗，在 `InputScrollFrameTemplate` 的文本框中显示并全选编码，由玩家按 Ctrl+C 手动复制。
 - **不要**试图用 `securecall`、hook 或包装原生 CDM 绕过。
 
+### A7. `C_UnitAuras.AddAuraSound` 带 `HasRestrictions`，插件可调用、战斗内也可用（2026-12-25，build 71619 实测）
+
+- **API**（工坊 API 手册基于 1.60.1.71037；71619 运行时已确认函数存在并实测）：
+  - `C_UnitAuras.AddAuraSound(trigger: UnitAuraSoundTrigger, sound: UnitAuraSoundInfo) → auraSoundID?: number`
+  - `Enum.UnitAuraSoundTrigger`：`Added=0`、`ApplicationsIncreased=1`、`Removed=2`。
+  - `UnitAuraSoundInfo`：`unitToken`（string，必填）、`spellID`（number，必填）、`soundFileName`（string）、`soundFileID`（number）、`outputChannel`（string）、`throttleSeconds`（number，0–5 秒）。手册："Registers a sound for an aura event. The sound is stopped after five seconds of playback. The throttleSeconds value must be between 0 and 5 seconds, inclusive."
+  - `C_UnitAuras.RemoveAuraSound(auraSoundID)` 成对撤销（无 `HasRestrictions`）。
+  - 手册标 `HasRestrictions: true`、`SecretArguments: AllowedWhenUntainted`；两者均无 `Protected` 标记。
+- **实测**（经工坊 `run`；参数 `soundFileName="Interface\\AddOns\\Ding\\Media\\Audio\\01_ding.ogg"`、`outputChannel="Master"`、`throttleSeconds=1`、`Enum.UnitAuraSoundTrigger.Added`）：
+  - 脱战，`unitToken="player"`、`spellID=1786`（潜行）：返回数字 `auraSoundID`；退出并重新进入潜行后用户听到 `01_ding`；`RemoveAuraSound` 调用无报错。
+  - 战斗内（`UnitAffectingCombat=true`、`InCombatLockdown=true`）：同样的调用成功返回 `auraSoundID`，紧接着 `RemoveAuraSound` 成功，无 ERR。
+  - `unitToken="target"`：脱战时给死亡印记的 4 个候选 `1316709/1325756/1325757/1325758` 都注册，战斗中给目标上死亡印记后用户听到 `01_ding`（没有分别验证是哪一个候选 ID 触发）。
+  - 测试用注册（id 1–7）全部通过 `RemoveAuraSound` 撤销，无 ERR。
+- **补充实测（同日，同 build）**：
+  - `/reload` 后旧注册不再触发：重载前听得到，`/reload` 后退出并重新进入潜行听不到；重载后重新 `AddAuraSound`（换 `05_sale_chime.ogg`）又能听到。→ 重载会清掉已注册的音效，需要加载/对账后重新注册。（另有一次重载后注册未听到、随后换音效重新注册正常，原因未知。）
+  - 死亡印记 4 个候选分别用 4 种音效注册（`throttleSeconds=1`）后，给目标上死亡印记只听到 `03_bell_ring`（对应 `1325757`）。其余候选很可能是其他等级（未验证），不能据此判定无效；实现要注册技能的全部 `auraIDs`。
+  - 给目标上死亡印记后，切到其他目标再切回仍带着死印的原目标，不再响 → `Added` 只在光环新出现时触发，不因切换目标重读已有光环。
+  - 一次注册在脱战（进潜行）和战斗内（死亡印记）都能触发。
+- **未实测**：`throttleSeconds` 的实际节流、`ApplicationsIncreased`/`Removed`、`soundFileID` 与其他 `outputChannel`、重登（非 `/reload`）后注册是否保留、重复注册的行为；同一技能多个 auraID 同时出现会不会连响也未验证。`UnitAuraSoundInfo` 只有 `unitToken` + `spellID`，没有容器/区域字段，不感知 `maxCount` 或图标显隐。
+- **现状**：已按上述实测接入 Ding（2026-12-25）；行为与边界见 `docs/功能说明.md`「区域配置入口」的音效两条。
+
 ---

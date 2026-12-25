@@ -45,6 +45,7 @@ Enum = {
   WeaponSlot = { MainHand = 0, OffHand = 1, Ranged = 2 },
   EditModeSettingDisplayType = { Dropdown = 0, Checkbox = 1, Slider = 2 },
   PowerType = { ComboPoints = 4 },
+  UnitAuraSoundTrigger = { Added = 0, ApplicationsIncreased = 1, Removed = 2 },
 }
 SlashCmdList = {}
 UISpecialFrames = {}
@@ -656,6 +657,22 @@ C_Spell = {
     local noPower = SPELL_NO_POWER and SPELL_NO_POWER[id] == true
     if usable ~= nil then return usable, noPower end
     return true, noPower
+  end,
+}
+
+AURA_SOUND_ADDS, AURA_SOUND_REMOVES, AURA_SOUND_NEXT_ID = {}, {}, 1
+function ResetAuraSoundStub()
+  AURA_SOUND_ADDS, AURA_SOUND_REMOVES, AURA_SOUND_NEXT_ID = {}, {}, 1
+end
+C_UnitAuras = {
+  AddAuraSound = function(trigger, info)
+    local id = AURA_SOUND_NEXT_ID
+    AURA_SOUND_NEXT_ID = AURA_SOUND_NEXT_ID + 1
+    AURA_SOUND_ADDS[#AURA_SOUND_ADDS + 1] = { id = id, trigger = trigger, info = info }
+    return id
+  end,
+  RemoveAuraSound = function(id)
+    AURA_SOUND_REMOVES[#AURA_SOUND_REMOVES + 1] = id
   end,
 }
 
