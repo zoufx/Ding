@@ -13,6 +13,7 @@
   - “读不到”**不能当成“没有”**，要区分 `absent`（确定没有，脱战才可判定）与 `restricted`（读不到）。
 - **证据**：游戏内实测（2026-12-03，25 个战斗采样全部读取失败）。
 - **现在的做法**：不自己读战斗中的光环，交给 `AuraContainer` 原生渲染（track/target），我们只做固定容器与样式。
+- **2026-12-25 补充**：通用 `conditions.auras` 条件只在技能 `combat = "out"`（非战斗）时用 `C_UnitAuras.GetUnitAuraBySpellID(unit, id)` 主动读 player/target 光环；先查 `C_Secrets.ShouldAurasBeSecret()`，API 缺失、读取报错、secret 或受限都按未知，不当作没有。战斗中仍不进入该条件求值，追踪/目标继续交给 `AuraContainer`。
 
 ### B2. 插件读不到战斗日志
 

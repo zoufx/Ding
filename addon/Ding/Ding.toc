@@ -3,7 +3,7 @@
 ## Author: zoufx
 ## Notes: 条件化战斗提醒（CDM 补全）
 ## IconTexture: Interface\AddOns\Ding\Media\DingIcon.tga
-## Version: 0.1.0
+## Version: 0.1.1
 ## SavedVariables: DingDB
 ## SavedVariablesPerCharacter: DingCharacterDB
 Libs\LibStub\LibStub.lua

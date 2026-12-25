@@ -2407,20 +2407,20 @@ end
 
 do
   local warlock = NS.classRules.WARLOCK
-  local skill = warlock and warlock.skills and warlock.skills.nightfall
+  local skill = warlock and warlock.skills and warlock.skills.shadow_trance
   local mode = skill and skill.modes and skill.modes.selfbuff
   local talent = warlock and warlock.talents and warlock.talents.nightfall
   local modeCount = 0
   if skill then for _ in pairs(skill.modes or {}) do modeCount = modeCount + 1 end end
-  check("术士：夜幕静态数据与痛苦分组",
-    skill ~= nil and skill.name == "夜幕" and skill.group == 11629
+  check("术士：暗影冥思静态数据与痛苦分组",
+    skill ~= nil and skill.id == "shadow_trance" and skill.name == "暗影冥思" and skill.group == 11629
     and skill.order == 1 and skill.learnedTalent == "nightfall"
     and modeCount == 1 and skill.modes.ready == nil and skill.modes.cooldown == nil
     and skill.modes.missing == nil and skill.modes.targetdebuff == nil
     and skill.spells == nil and skill.learnedSpell == nil and skill.texture == nil)
   local aurasOk = mode ~= nil and type(mode.auraIDs) == "table"
     and #mode.auraIDs == 1 and mode.auraIDs[1] == 17941
-  check("术士：夜幕只追踪暗影冥思 17941",
+  check("术士：暗影冥思只追踪自身光环 17941",
     aurasOk and mode.description == "获得暗影冥思效果时显示，暗影箭施放或效果结束即消失")
   check("术士：夜幕天赋节点",
     talent ~= nil and talent.treeID == 1116 and talent.nodeID == 105914

@@ -530,8 +530,8 @@ ns.classRules = {
       nightfall = { treeID = 1116, nodeID = 105914, maxRank = 2 },
     },
     skills = {
-      nightfall = {
-        name = "夜幕",
+      shadow_trance = {
+        name = "暗影冥思",
         group = 11629,
         order = 1,
         learnedTalent = "nightfall",

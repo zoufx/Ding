@@ -11,7 +11,7 @@
   - 机密值只能**原样传给接受它的 API**（文档里 `SecretArguments = AllowedWhenTainted` 的）；
   - 自己不能算。
 - **证据**：官方手册 `topic=secret`；游戏内实测。
-- **代码**：所有读取点 `pcall` + `issecretvalue`（`Core.IsRuleReady`、`Core.GetCDMState`、`Core.UpdatePoisonState`）。
+- **代码**：所有读取点 `pcall` + `issecretvalue`（`Core.IsRuleReady`、`Core.GetCDMState`、`Core.UpdatePoisonState`、`Core.AnyUnitAuraPresent`；光环读取前另查 `C_Secrets.ShouldAurasBeSecret()`，为真时按未知）。
 
 ### A2. 冷却 API 的机密边界
 
