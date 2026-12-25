@@ -2121,7 +2121,7 @@ do
   if paladin and paladin.skills then
     for _ in pairs(paladin.skills) do count = count + 1 end
   end
-  check("圣骑士：静态技能池 6 个", count == 6, count)
+  check("圣骑士：静态技能池 7 个", count == 7, count)
   local function sameList(a, b)
     if type(a) ~= "table" or #a ~= #b then return false end
     for i, v in ipairs(b) do if a[i] ~= v then return false end end
@@ -2270,6 +2270,132 @@ do
   NS.skillLearned.righteous_fury = nil
   UnitClass = originalUnitClass
 
+  resetState()
+  for _, rogueSkill in ipairs(NS.Areas.Skills()) do
+    for _, spellId in ipairs(rogueSkill.spells or {}) do LEARNED[spellId] = true end
+    if rogueSkill.learnedSpell then LEARNED[rogueSkill.learnedSpell] = true end
+  end
+  NS.RefreshLearned()
+  NS.RefreshDisplay()
+end
+
+do
+  local paladin = NS.classRules.PALADIN
+  local skill = paladin and paladin.skills and paladin.skills.blessings
+  local mode = skill and skill.modes and skill.modes.missing
+  local expected = {
+    19740, 19742, 19834, 19835, 19836, 19837, 19838, 19850, 19852, 19853, 19854,
+    20217, 25290, 25291, 25782, 25894, 25898, 25916, 25918,
+  }
+  local function sameList(a, b)
+    if type(a) ~= "table" or #a ~= #b then return false end
+    for i, v in ipairs(b) do if a[i] ~= v then return false end end
+    return true
+  end
+  local modeCount = 0
+  if skill then for _ in pairs(skill.modes or {}) do modeCount = modeCount + 1 end end
+  check("祝福：静态数据与通用分组",
+    skill ~= nil and skill.id == "blessings" and skill.name == "祝福"
+    and skill.group == "general" and skill.order == 4 and skill.texture == 135995
+    and skill.learnedSpell == nil and modeCount == 1
+    and sameList(skill.spells, expected))
+  check("祝福：只在非战斗、敌方目标下缺失提醒",
+    mode ~= nil and mode.combat == "out" and mode.needTarget == "enemy"
+    and mode.usable == false and mode.special == "blessings_missing"
+    and mode.description == "非战斗，目标可攻击，自身没有力量祝福、王者祝福、智慧祝福时显示"
+    and mode.cdmWarning == nil)
+  local condition = paladin and paladin.conditions and paladin.conditions.blessings_missing
+  local auraCheck = condition and condition.auras and condition.auras[1]
+  check("祝福：缺失声明为 player 的 19 个法术都不存在",
+    auraCheck ~= nil and auraCheck.unit == "player" and auraCheck.present == false
+    and sameList(auraCheck.ids, expected))
+  check("祝福：不依赖 CDM",
+    paladin ~= nil and paladin.cdmAuras ~= nil and paladin.cdmAuras.blessings == nil)
+
+  local function resetBlessingLearned()
+    for _, spellId in ipairs(expected) do LEARNED[spellId] = false end
+    NS.skillLearned.blessings = nil
+  end
+  resetBlessingLearned()
+  check("祝福：全部未学会时未学会", NS.IsSkillLearned(skill) == false)
+  LEARNED[25898] = true
+  check("祝福：只学会强效王者也算已学会", NS.IsSkillLearned(skill) == true)
+  LEARNED[25898] = false
+  LEARNED[19740] = true
+  check("祝福：只学会力量祝福 1 级也算已学会", NS.IsSkillLearned(skill) == true)
+  resetBlessingLearned()
+
+  resetState()
+  local originalUnitClass = UnitClass
+  UnitClass = function() return "Paladin", "PALADIN", 2 end
+  LEARNED[19740] = true
+  NS.skillLearned.blessings = nil
+  UNIT_AURAS = {}
+  AURAS_ARE_SECRET = false
+  IN_COMBAT = false
+  setUnit("target", "GUID-BLESS", "祝福目标")
+  CAN_ATTACK, IS_FRIEND, TARGET_DEAD = true, false, false
+  SPELL_USABLE[19740] = false
+  SPELL_NO_POWER[19740] = true
+  local originalGetAura = C_UnitAuras.GetUnitAuraBySpellID
+  local auraReads = 0
+  C_UnitAuras.GetUnitAuraBySpellID = function(unit, spellId)
+    auraReads = auraReads + 1
+    return originalGetAura(unit, spellId)
+  end
+  local function visible()
+    return NS.IsSkillModeVisible(skill, "missing", mode)
+  end
+
+  check("祝福：非战斗、敌方目标、无祝福时显示，不检查可用性", visible() == true)
+  local readsBeforeCombat = auraReads
+  IN_COMBAT = true
+  check("祝福：战斗中隐藏", visible() == false)
+  check("祝福：战斗中不读取自身光环", auraReads == readsBeforeCombat)
+  IN_COMBAT = false
+  UNITS = {}
+  check("祝福：无目标隐藏", visible() == false)
+  setUnit("target", "GUID-BLESS", "祝福目标")
+  CAN_ATTACK = false
+  check("祝福：非敌对目标隐藏", visible() == false)
+  CAN_ATTACK = true
+  TARGET_DEAD = true
+  check("祝福：死亡目标隐藏", visible() == false)
+  TARGET_DEAD = false
+
+  UNIT_AURAS = { player = { [20217] = {} } }
+  check("祝福：普通王者存在时隐藏", visible() == false)
+  UNIT_AURAS = { player = { [25898] = {} } }
+  check("祝福：强效王者存在时隐藏", visible() == false)
+  UNIT_AURAS = { player = { [25916] = {} } }
+  check("祝福：强效力量存在时隐藏", visible() == false)
+  UNIT_AURAS = { player = { [25918] = {} } }
+  check("祝福：强效智慧存在时隐藏", visible() == false)
+  UNIT_AURAS = { player = {}, target = { [20217] = {} } }
+  check("祝福：只看 player 光环，目标身上的祝福不算", visible() == true)
+  UNIT_AURAS = {}
+
+  AURAS_ARE_SECRET = true
+  local readsBeforeSecret = auraReads
+  check("祝福：光环受限时隐藏", visible() == false)
+  check("祝福：受限时不调用 GetUnitAuraBySpellID", auraReads == readsBeforeSecret)
+  AURAS_ARE_SECRET = false
+
+  C_UnitAuras.GetUnitAuraBySpellID = function() error("boom") end
+  check("祝福：光环读取报错时隐藏", visible() == false)
+  C_UnitAuras.GetUnitAuraBySpellID = nil
+  check("祝福：光环 API 不可用时隐藏", visible() == false)
+  C_UnitAuras.GetUnitAuraBySpellID = originalGetAura
+
+  LEARNED[19740] = false
+  NS.skillLearned.blessings = nil
+  check("祝福：未学会时隐藏", visible() == false)
+
+  for _, spellId in ipairs(expected) do LEARNED[spellId] = nil end
+  NS.skillLearned.blessings = nil
+  UNIT_AURAS = {}
+  AURAS_ARE_SECRET = false
+  UnitClass = originalUnitClass
   resetState()
   for _, rogueSkill in ipairs(NS.Areas.Skills()) do
     for _, spellId in ipairs(rogueSkill.spells or {}) do LEARNED[spellId] = true end

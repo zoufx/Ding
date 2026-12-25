@@ -392,6 +392,22 @@ local function IsSecret(v)
   return ok and secret == true
 end
 
+local function AnyUnitAuraPresent(unit, ids)
+  if (unit ~= "player" and unit ~= "target") or type(ids) ~= "table" then return nil end
+  if type(C_Secrets) == "table" and type(C_Secrets.ShouldAurasBeSecret) == "function" then
+    local okSecret, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+    if not okSecret or IsSecret(secret) or secret == true then return nil end
+  end
+  if type(C_UnitAuras) ~= "table"
+     or type(C_UnitAuras.GetUnitAuraBySpellID) ~= "function" then return nil end
+  for _, spellId in ipairs(ids) do
+    local ok, aura = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, spellId)
+    if not ok or IsSecret(aura) then return nil end
+    if aura ~= nil then return true end
+  end
+  return false
+end
+
 local function IsSpellUsableNow(spellId)
   if not spellId then return false end
   local ok, usable, noPower = pcall(C_Spell.IsSpellUsable, spellId)
@@ -759,6 +775,18 @@ local function EvaluateConditionDef(def, class)
       if check.present then
         if present ~= true then return false end
       elseif not CDMAuraAbsent(aura) then
+        return false
+      end
+    end
+  end
+  if type(def.auras) == "table" then
+    for _, check in ipairs(def.auras) do
+      if type(check) ~= "table" then return false end
+      local present = AnyUnitAuraPresent(check.unit, check.ids)
+      if present == nil then return false end
+      if check.present then
+        if present ~= true then return false end
+      elseif present ~= false then
         return false
       end
     end

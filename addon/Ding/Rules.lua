@@ -26,6 +26,11 @@ for _, def in ipairs(ns.AreaTypeDefs) do
   ns.areaTypes[def.value] = { allowedModes = def.allowedModes }
 end
 
+local PALADIN_BLESSING_IDS = {
+  19740, 19742, 19834, 19835, 19836, 19837, 19838, 19850, 19852, 19853, 19854,
+  20217, 25290, 25291, 25782, 25894, 25898, 25916, 25918,
+}
+
 -- 职业技能与天赋的静态规则统一按职业 token 收纳；职业无关的枚举留在外面。
 ns.classRules = {
   ROGUE = {
@@ -402,6 +407,11 @@ ns.classRules = {
       righteous_fury_missing = {
         cdm = { { name = "righteous_fury", present = false } },
       },
+      blessings_missing = {
+        auras = {
+          { unit = "player", ids = PALADIN_BLESSING_IDS, present = false },
+        },
+      },
     },
     cdmAuras = {
       righteous_fury = {
@@ -450,6 +460,22 @@ ns.classRules = {
             needTarget = "enemy",
             usable = true,
             description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
+      blessings = {
+        name = "祝福",
+        group = "general",
+        order = 4,
+        texture = 135995,
+        spells = PALADIN_BLESSING_IDS,
+        modes = {
+          [ns.Mode.MISSING] = {
+            combat = "out",
+            needTarget = "enemy",
+            usable = false,
+            special = "blessings_missing",
+            description = "非战斗，目标可攻击，自身没有力量祝福、王者祝福、智慧祝福时显示",
           },
         },
       },

@@ -675,6 +675,15 @@ C_UnitAuras = {
     AURA_SOUND_REMOVES[#AURA_SOUND_REMOVES + 1] = id
   end,
 }
+UNIT_AURAS = {}
+AURAS_ARE_SECRET = false
+C_UnitAuras.GetUnitAuraBySpellID = function(unit, spellId)
+  local list = UNIT_AURAS[unit]
+  if list then return list[spellId] end
+end
+C_Secrets = {
+  ShouldAurasBeSecret = function() return AURAS_ARE_SECRET end,
+}
 
 C_ClassTalents = {
   GetActiveConfigID = function() return 1 end,

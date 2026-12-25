@@ -79,6 +79,12 @@ local function CollectInputs(skill, mode, data)
         if check.name then inputs["cdm:" .. tostring(check.name)] = true end
       end
     end
+    if type(def.auras) == "table" then
+      for _, check in ipairs(def.auras) do
+        if check.unit == "player" then inputs["aura:player"] = true
+        elseif check.unit == "target" then inputs["aura:target"] = true end
+      end
+    end
     if def.poison then inputs["poison:weapon"] = true end
   end
   return inputs
@@ -109,6 +115,10 @@ local function ChannelForInput(key)
     local def = ns.GetCDMDefinition(value)
     if def and def.unit == "player" then return "aura_player" end
     if def and def.unit == "target" then return "aura_target" end
+  end
+  if kind == "aura" then
+    if value == "player" then return "aura_player" end
+    if value == "target" then return "aura_target", "target" end
   end
 end
 
@@ -211,10 +221,13 @@ function R:HandleHotChannel(key, event, arg1, arg2)
     self:UpdatePoisonOnTarget()
     self:PublishInput("target:unit")
     self:PublishCDMUnit("target")
+    self:PublishInput("aura:target")
   elseif key == "aura_target" then
     self:PublishCDMUnit("target")
+    self:PublishInput("aura:target")
   elseif key == "aura_player" then
     self:PublishCDMUnit("player")
+    self:PublishInput("aura:player")
   elseif key == "power" then
     if arg1 == "player" and arg2 == "COMBO_POINTS" then self:PublishInput("combo:player") end
   elseif key == "cooldown_update" then

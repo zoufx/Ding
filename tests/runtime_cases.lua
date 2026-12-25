@@ -14,6 +14,7 @@ end
 local function resetCase(areas, layout)
   resetLearned()
   UNITS, AURAS, TIMERS = {}, {}, {}
+  UNIT_AURAS, AURAS_ARE_SECRET = {}, false
   IN_COMBAT, CAN_ATTACK, IS_FRIEND, TARGET_DEAD = false, true, false, false
   CD_READY = true
   COOLDOWN_ACTIVE, GCD_ON, SPELL_USABLE, SPELL_NO_POWER = {}, {}, {}, {}
@@ -322,5 +323,61 @@ check("运行：靴中剑满级后补上连击点输入与事件",
   R.watchers["strike:ready"].inputs["combo:player"] == true and isRegistered("power"))
 check("运行：补上连击点后按新输入重判（4 点隐藏）",
   R.watchers["strike:ready"].value == false and #visibleSkills("area_rt_strike") == 0)
+
+-- 10. auras 条件：按需订阅 player/target 光环，并在目标切换时重判。
+do
+  local rogue = NS.classRules.ROGUE
+  local riposte = NS.GetSkill("riposte")
+  local readyData = riposte.modes.ready
+  local originalSpecial = readyData.special
+  local originalCondition = rogue.conditions.rt_aura_test
+  rogue.conditions.rt_aura_test = {
+    auras = { { unit = "player", ids = { 20217 }, present = true } },
+  }
+  readyData.special = "rt_aura_test"
+
+  resetCase({ area("area_rt_aura", "skill", { { skill = "riposte", mode = "ready" } }) })
+  LEARNED[14251] = true
+  NS.RefreshLearned()
+  IN_COMBAT, CAN_ATTACK, TARGET_DEAD = true, true, false
+  setUnit("target", "GUID-RT-AURA", "AURA")
+  CD_READY = true
+  UNIT_AURAS, AURAS_ARE_SECRET = {}, false
+  R:Reconcile({ allowPoisonCheck = false, forceDraw = true })
+  check("运行：auras(player) 订阅 player 光环通道",
+    R.watchers["riposte:ready"] ~= nil
+    and R.watchers["riposte:ready"].inputs["aura:player"] == true
+    and isRegistered("aura_player") and not isRegistered("aura_target"))
+
+  UNIT_AURAS = { player = { [20217] = {} } }
+  fire("UNIT_AURA", "player", nil, nil)
+  advance(0.1)
+  check("运行：player UNIT_AURA 后按光环存在重判",
+    #visibleSkills("area_rt_aura") == 1 and visibleSkills("area_rt_aura")[1] == "riposte")
+  UNIT_AURAS = {}
+  fire("UNIT_AURA", "player", nil, nil)
+  advance(0.1)
+  check("运行：自身光环消失后隐藏", #visibleSkills("area_rt_aura") == 0)
+
+  rogue.conditions.rt_aura_test.auras[1].unit = "target"
+  R:Reconcile({ allowPoisonCheck = false, forceDraw = true })
+  check("运行：auras(target) 订阅 target 光环和切换目标通道",
+    R.watchers["riposte:ready"].inputs["aura:target"] == true
+    and isRegistered("aura_target") and isRegistered("target"))
+  UNIT_AURAS = { target = { [20217] = {} } }
+  fire("UNIT_AURA", "target", nil, nil)
+  advance(0.1)
+  check("运行：target UNIT_AURA 后按目标光环存在重判",
+    #visibleSkills("area_rt_aura") == 1)
+  UNIT_AURAS = {}
+  fire("PLAYER_TARGET_CHANGED")
+  advance(0.1)
+  check("运行：换目标时重判 target 光环并隐藏",
+    #visibleSkills("area_rt_aura") == 0)
+
+  rogue.conditions.rt_aura_test = originalCondition
+  readyData.special = originalSpecial
+  UNIT_AURAS, AURAS_ARE_SECRET = {}, false
+end
 
 resetCase({})
