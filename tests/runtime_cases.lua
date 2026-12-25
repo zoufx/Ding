@@ -266,6 +266,7 @@ check("运行：单区域更新后本区重排、另一区保留",
 resetCase({ area("area_rt_class", "skill", { { skill = "riposte", mode = "ready" } }) })
 LEARNED[14251] = true
 NS.RefreshLearned()
+local realPaladinRules = NS.classRules.PALADIN
 NS.classRules.PALADIN = {
   skills = {
     holy_test = {
@@ -282,7 +283,7 @@ check("运行：新增圣骑士规则不进入盗贼 Watcher 计划",
   watcherKeys() == "riposte:ready" and R.watchers["holy_test:ready"] == nil, watcherKeys())
 check("运行：盗贼技能池仍只取当前职业",
   NS.GetSkill("holy_test") == nil and NS.GetSkill("riposte") ~= nil)
-NS.classRules.PALADIN = nil
+NS.classRules.PALADIN = realPaladinRules
 
 -- 8. 隐藏区域释放独占输入；显隐变化走同一套对账，不重建无关 Watcher。
 resetCase({

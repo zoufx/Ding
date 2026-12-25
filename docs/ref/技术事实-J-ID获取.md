@@ -123,6 +123,7 @@ SkillLineAbility(SkillLine = 40，Poisons)
 
 - `--name "Blessing of Kings" --class PALADIN`（build 1.60.1.71542）→ `spells = {20217}`、光环 ID `20217`、图标 `135995`；`other-target` 里的 `20217` 是**友方增益**，不能当 `targetdebuff` 使用。强效王者祝福 `--name "Greater Blessing of Kings"` → `spells = {25898}`、光环 ID `25898`、图标 `135993`。
 - 王者祝福的 CDM 条目不能从 DB2 取得。2026-12-25 用户朋友的圣骑士实机全量枚举输出中确认 `2 200273 2 20217 王者祝福`：`cooldownID = 200273`、`category = 2`（TrackedBuff，对应 `BuffIconCooldownViewer`）、`spellID = 20217`；该段输出里没有 `20217` 的 category 3 条目。同一输出还能辨认出自由祝福 `1044 → 200272`、牺牲祝福 `20729 → 200277`、保护祝福 `10278 → 200275`、力量祝福 `19838 → 200215`、智慧祝福 `19854 → 200299`、圣盾术 `1020 → 200283`、圣殿骑士壁垒 `1311015 → 200295`、专注光环 `19746 → 200280` 等圣骑士 CDM 条目。
+- 圣骑士技能池天赋分组：WarcraftMaps 的 1.60.1.71427 天赋数据给出 左 神圣 `11486`、中 防护 `11541`、右 惩戒 `11559`（同一来源里盗贼正是游戏内 API 的 `11580 / 11573 / 11572`）；尚未用圣骑士实机 `C_Traits.GetGroupDisplayInfoByTreeID(1100)` 复核。5 个新增就绪技能的 `spells` 已用 build 1.60.1.71542 的 `ids.py audit` 核对，0 mismatch。
 
 ## J7. 工具与验收
 

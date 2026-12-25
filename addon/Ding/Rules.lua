@@ -397,6 +397,80 @@ ns.classRules = {
       },
     },
   },
+  PALADIN = {
+    skills = {
+      holy_strike = {
+        name = "神圣打击",
+        group = "general",
+        order = 1,
+        spells = { 678, 679, 680, 1866, 2495, 5569, 10332, 10333 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
+      judgement = {
+        name = "审判",
+        group = "general",
+        order = 2,
+        spells = { 20271 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
+      consecration = {
+        name = "奉献",
+        group = "general",
+        order = 3,
+        spells = { 20116, 20922, 20923, 20924, 26573 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
+      swift_judgement = {
+        name = "迅捷审判",
+        group = 11541,
+        order = 1,
+        spells = { 1310994 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
+      holy_shield = {
+        name = "神圣之盾",
+        group = 11541,
+        order = 2,
+        spells = { 20925, 20927, 20928, 1239570 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
+    },
+  },
 }
 
 for _, class in pairs(ns.classRules) do

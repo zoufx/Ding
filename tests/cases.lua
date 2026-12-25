@@ -2105,6 +2105,88 @@ NS.EditMode.ApplyLayout("test")
 advance(0.1)
 
 -- 19. 命令不报错
+do
+  local paladinCases = {
+    { id = "holy_strike", name = "神圣打击", group = "general", order = 1,
+      spells = { 678, 679, 680, 1866, 2495, 5569, 10332, 10333 } },
+    { id = "judgement", name = "审判", group = "general", order = 2, spells = { 20271 } },
+    { id = "consecration", name = "奉献", group = "general", order = 3,
+      spells = { 20116, 20922, 20923, 20924, 26573 } },
+    { id = "swift_judgement", name = "迅捷审判", group = 11541, order = 1, spells = { 1310994 } },
+    { id = "holy_shield", name = "神圣之盾", group = 11541, order = 2,
+      spells = { 20925, 20927, 20928, 1239570 } },
+  }
+  local paladin = NS.classRules.PALADIN
+  local count = 0
+  if paladin and paladin.skills then
+    for _ in pairs(paladin.skills) do count = count + 1 end
+  end
+  check("圣骑士：静态技能池 5 个", count == 5, count)
+  local function sameList(a, b)
+    if type(a) ~= "table" or #a ~= #b then return false end
+    for i, v in ipairs(b) do if a[i] ~= v then return false end end
+    return true
+  end
+  for _, case in ipairs(paladinCases) do
+    local skill = paladin and paladin.skills and paladin.skills[case.id]
+    local ready = skill and skill.modes and skill.modes.ready
+    local modeCount = 0
+    if skill then for _ in pairs(skill.modes or {}) do modeCount = modeCount + 1 end end
+    check("圣骑士：" .. case.name .. " 静态数据与分组",
+      skill ~= nil and skill.id == case.id and skill.name == case.name
+      and skill.group == case.group and skill.order == case.order
+      and modeCount == 1 and skill.modes.cooldown == nil
+      and skill.modes.missing == nil and skill.modes.selfbuff == nil
+      and skill.modes.targetdebuff == nil and sameList(skill.spells, case.spells))
+    check("圣骑士：" .. case.name .. " 就绪条件为战斗中/敌方目标/可用",
+      ready ~= nil and ready.combat == "combat" and ready.needTarget == "enemy"
+      and ready.usable == true and ready.special == nil
+      and ready.description == "冷却就绪，技能可用，战斗中，目标可攻击时显示")
+
+    resetState()
+    for _, spellId in ipairs(case.spells) do LEARNED[spellId] = true end
+    NS.skillLearned[case.id] = true
+    IN_COMBAT = true
+    setUnit("target", "GUID-PALADIN", "圣骑士目标")
+    CD_READY = true
+    SPELL_USABLE[case.spells[1]] = true
+    local function visible()
+      return NS.IsSkillModeVisible(skill, "ready", ready)
+    end
+    check("圣骑士：" .. case.name .. " 条件满足时显示", visible() == true)
+    IN_COMBAT = false
+    check("圣骑士：" .. case.name .. " 非战斗隐藏", visible() == false)
+    IN_COMBAT = true
+    UNITS = {}
+    check("圣骑士：" .. case.name .. " 无目标隐藏", visible() == false)
+    setUnit("target", "GUID-PALADIN", "圣骑士目标")
+    CAN_ATTACK = false
+    check("圣骑士：" .. case.name .. " 非敌对目标隐藏", visible() == false)
+    CAN_ATTACK = true
+    SPELL_USABLE[case.spells[1]] = false
+    check("圣骑士：" .. case.name .. " 不可用时隐藏", visible() == false)
+    SPELL_USABLE[case.spells[1]] = true
+    SPELL_NO_POWER[case.spells[1]] = true
+    check("圣骑士：" .. case.name .. " noPower 时隐藏", visible() == false)
+    SPELL_NO_POWER[case.spells[1]] = nil
+    CD_READY = false
+    check("圣骑士：" .. case.name .. " 冷却中隐藏", visible() == false)
+    CD_READY = true
+    for _, spellId in ipairs(case.spells) do LEARNED[spellId] = false end
+    NS.skillLearned[case.id] = nil
+    check("圣骑士：" .. case.name .. " 未学会时隐藏", visible() == false)
+    for _, spellId in ipairs(case.spells) do LEARNED[spellId] = nil end
+    NS.skillLearned[case.id] = nil
+  end
+  resetState()
+  for _, skill in ipairs(NS.Areas.Skills()) do
+    for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
+    if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
+  end
+  NS.RefreshLearned()
+  NS.RefreshDisplay()
+end
+
 SlashCmdList["DING"]("test")
 SlashCmdList["DING"]("debug")
 check("命令：/ding test、debug 不报错", true)
