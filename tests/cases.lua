@@ -2121,7 +2121,7 @@ do
   if paladin and paladin.skills then
     for _ in pairs(paladin.skills) do count = count + 1 end
   end
-  check("圣骑士：静态技能池 5 个", count == 5, count)
+  check("圣骑士：静态技能池 6 个", count == 6, count)
   local function sameList(a, b)
     if type(a) ~= "table" or #a ~= #b then return false end
     for i, v in ipairs(b) do if a[i] ~= v then return false end end
@@ -2182,6 +2182,98 @@ do
   for _, skill in ipairs(NS.Areas.Skills()) do
     for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
     if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
+  end
+  NS.RefreshLearned()
+  NS.RefreshDisplay()
+end
+
+do
+  local paladin = NS.classRules.PALADIN
+  local skill = paladin and paladin.skills and paladin.skills.righteous_fury
+  local mode = skill and skill.modes and skill.modes.missing
+  local modeCount = 0
+  if skill then for _ in pairs(skill.modes or {}) do modeCount = modeCount + 1 end end
+  local spellsOk = skill ~= nil and type(skill.spells) == "table"
+    and #skill.spells == 1 and skill.spells[1] == 25780
+  check("圣骑士：正义之怒静态数据与防护分组",
+    skill ~= nil and skill.id == "righteous_fury" and skill.name == "正义之怒"
+    and skill.group == 11541 and skill.order == 3 and modeCount == 1 and spellsOk)
+  check("圣骑士：正义之怒缺失条件",
+    mode ~= nil and mode.combat == "all" and mode.needTarget == "enemy"
+    and mode.usable == false and mode.special == "righteous_fury_missing"
+    and mode.description == "目标可攻击，自身没有正义之怒时显示"
+    and mode.cdmWarning == "需要在暴雪CDM配置正义之怒监控才生效")
+  local cdmDef = paladin and paladin.cdmAuras and paladin.cdmAuras.righteous_fury
+  check("圣骑士：正义之怒 CDM 定义",
+    cdmDef ~= nil and cdmDef.cooldownID == 200289
+    and cdmDef.unit == "player" and type(cdmDef.ids) == "table"
+    and #cdmDef.ids == 1 and cdmDef.ids[1] == 25780)
+  local condition = paladin and paladin.conditions and paladin.conditions.righteous_fury_missing
+  check("圣骑士：正义之怒缺失声明",
+    condition ~= nil and type(condition.cdm) == "table" and #condition.cdm == 1
+    and condition.cdm[1].name == "righteous_fury" and condition.cdm[1].present == false)
+
+  resetState()
+  local originalUnitClass = UnitClass
+  UnitClass = function() return "Paladin", "PALADIN", 2 end
+  LEARNED[25780] = true
+  NS.skillLearned.righteous_fury = nil
+  local furyFrame = {
+    cooldownID = 200289,
+    cooldownInfo = { spellID = 25780, linkedSpellIDs = { 25780 } },
+    isActive = false,
+    auraDataUnit = nil,
+  }
+  table.insert(BuffBarCooldownViewer.itemFramePool.items, furyFrame)
+  NS.ResetCDMCache()
+  local function visible()
+    return NS.IsSkillModeVisible(skill, "missing", mode)
+  end
+
+  IN_COMBAT = true
+  setUnit("target", "GUID-FURY", "正义之怒目标")
+  SPELL_USABLE[25780] = false
+  SPELL_NO_POWER[25780] = true
+  CD_READY = false
+  check("圣骑士：正义之怒 CDM 明确无、有敌人时显示，不检查可用性", visible() == true)
+  IN_COMBAT = false
+  check("圣骑士：正义之怒脱战仍显示", visible() == true)
+  IN_COMBAT = true
+  UNITS = {}
+  check("圣骑士：正义之怒无目标隐藏", visible() == false)
+  setUnit("target", "GUID-FURY", "正义之怒目标")
+  CAN_ATTACK = false
+  check("圣骑士：正义之怒非敌对目标隐藏", visible() == false)
+  CAN_ATTACK = true
+  TARGET_DEAD = true
+  check("圣骑士：正义之怒死亡目标隐藏", visible() == false)
+  TARGET_DEAD = false
+
+  furyFrame.auraDataUnit = "player"
+  NS.ResetCDMCache()
+  check("圣骑士：正义之怒自身存在时隐藏", visible() == false)
+  furyFrame.auraDataUnit = "target"
+  NS.ResetCDMCache()
+  check("圣骑士：正义之怒 target 单位不算自身存在", visible() == true)
+  for i, frame in ipairs(BuffBarCooldownViewer.itemFramePool.items) do
+    if frame == furyFrame then
+      table.remove(BuffBarCooldownViewer.itemFramePool.items, i)
+      break
+    end
+  end
+  NS.ResetCDMCache()
+  check("圣骑士：正义之怒 CDM 读不到时隐藏", visible() == false)
+  LEARNED[25780] = false
+  NS.skillLearned.righteous_fury = nil
+  check("圣骑士：正义之怒未学会时隐藏", visible() == false)
+  LEARNED[25780] = nil
+  NS.skillLearned.righteous_fury = nil
+  UnitClass = originalUnitClass
+
+  resetState()
+  for _, rogueSkill in ipairs(NS.Areas.Skills()) do
+    for _, spellId in ipairs(rogueSkill.spells or {}) do LEARNED[spellId] = true end
+    if rogueSkill.learnedSpell then LEARNED[rogueSkill.learnedSpell] = true end
   end
   NS.RefreshLearned()
   NS.RefreshDisplay()

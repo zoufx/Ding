@@ -398,6 +398,18 @@ ns.classRules = {
     },
   },
   PALADIN = {
+    conditions = {
+      righteous_fury_missing = {
+        cdm = { { name = "righteous_fury", present = false } },
+      },
+    },
+    cdmAuras = {
+      righteous_fury = {
+        cooldownID = 200289,
+        ids = { 25780 },
+        unit = "player",
+      },
+    },
     skills = {
       holy_strike = {
         name = "神圣打击",
@@ -466,6 +478,22 @@ ns.classRules = {
             needTarget = "enemy",
             usable = true,
             description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
+      righteous_fury = {
+        name = "正义之怒",
+        group = 11541,
+        order = 3,
+        spells = { 25780 },
+        modes = {
+          [ns.Mode.MISSING] = {
+            combat = "all",
+            needTarget = "enemy",
+            usable = false,
+            special = "righteous_fury_missing",
+            description = "目标可攻击，自身没有正义之怒时显示",
+            cdmWarning = "需要在暴雪CDM配置正义之怒监控才生效",
           },
         },
       },
