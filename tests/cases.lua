@@ -2121,7 +2121,7 @@ do
   if paladin and paladin.skills then
     for _ in pairs(paladin.skills) do count = count + 1 end
   end
-  check("圣骑士：静态技能池 7 个", count == 7, count)
+  check("圣骑士：静态技能池 8 个", count == 8, count)
   local function sameList(a, b)
     if type(a) ~= "table" or #a ~= #b then return false end
     for i, v in ipairs(b) do if a[i] ~= v then return false end end
@@ -2395,6 +2395,148 @@ do
   NS.skillLearned.blessings = nil
   UNIT_AURAS = {}
   AURAS_ARE_SECRET = false
+  UnitClass = originalUnitClass
+  resetState()
+  for _, rogueSkill in ipairs(NS.Areas.Skills()) do
+    for _, spellId in ipairs(rogueSkill.spells or {}) do LEARNED[spellId] = true end
+    if rogueSkill.learnedSpell then LEARNED[rogueSkill.learnedSpell] = true end
+  end
+  NS.RefreshLearned()
+  NS.RefreshDisplay()
+end
+
+do
+  local paladin = NS.classRules.PALADIN
+  local skill = paladin and paladin.skills and paladin.skills.seals
+  local mode = skill and skill.modes and skill.modes.missing
+  local expected = {
+    20154, 20162, 20163, 20164, 20165, 20166, 20287, 20288, 20289, 20290, 20291,
+    20292, 20293, 20305, 20306, 20307, 20308, 20347, 20348, 20349, 20356, 20357,
+    20375, 20419, 20421, 20422, 20423, 20915, 20918, 20919, 20920, 21082, 21084,
+    407798, 407799, 1311649, 1311656,
+  }
+  local function sameList(a, b)
+    if type(a) ~= "table" or #a ~= #b then return false end
+    for i, v in ipairs(b) do if a[i] ~= v then return false end end
+    return true
+  end
+  local modeCount = 0
+  if skill then for _ in pairs(skill.modes or {}) do modeCount = modeCount + 1 end end
+  check("圣印：静态数据与通用分组",
+    skill ~= nil and skill.id == "seals" and skill.name == "圣印"
+    and skill.group == "general" and skill.order == 5 and skill.texture == 1030100
+    and skill.learnedSpell == nil and modeCount == 1
+    and sameList(skill.spells, expected))
+  check("圣印：只在缺失模式、目标可攻击时提醒",
+    mode ~= nil and mode.combat == "all" and mode.needTarget == "enemy"
+    and mode.usable == false and mode.special == "seals_missing"
+    and mode.description == "目标可攻击，自身没有圣印时显示"
+    and mode.cdmWarning == "需要在暴雪CDM配置圣印监控才生效")
+  local cdmDef = paladin and paladin.cdmAuras and paladin.cdmAuras.seals
+  check("圣印：CDM 定义使用通用圣印条目",
+    cdmDef ~= nil and cdmDef.cooldownID == 200340
+    and cdmDef.unit == "player" and type(cdmDef.ids) == "table"
+    and #cdmDef.ids == 1 and cdmDef.ids[1] == 1323522)
+  local condition = paladin and paladin.conditions and paladin.conditions.seals_missing
+  check("圣印：缺失声明为 CDM 圣印条目明确不存在",
+    condition ~= nil and type(condition.cdm) == "table" and #condition.cdm == 1
+    and condition.cdm[1].name == "seals" and condition.cdm[1].present == false
+    and condition.auras == nil)
+
+  local function resetSealLearned()
+    for _, spellId in ipairs(expected) do LEARNED[spellId] = false end
+    NS.skillLearned.seals = nil
+  end
+  resetSealLearned()
+  check("圣印：全部未学会时未学会", NS.IsSkillLearned(skill) == false)
+  LEARNED[20154] = true
+  check("圣印：只学会正义圣印 1 级也算已学会", NS.IsSkillLearned(skill) == true)
+  LEARNED[20154] = false
+  LEARNED[1311649] = true
+  check("圣印：只学会新增的愤怒圣印等级也算已学会", NS.IsSkillLearned(skill) == true)
+  resetSealLearned()
+
+  resetState()
+  local originalUnitClass = UnitClass
+  UnitClass = function() return "Paladin", "PALADIN", 2 end
+  LEARNED[20154] = true
+  NS.skillLearned.seals = nil
+  local sealFrame = {
+    cooldownID = 200340,
+    cooldownInfo = { spellID = 1323522, linkedSpellIDs = { 1323522, 20165, 20166 } },
+    isActive = false,
+    auraDataUnit = nil,
+  }
+  table.insert(BuffIconCooldownViewer.itemFramePool.items, sealFrame)
+  NS.ResetCDMCache()
+  local function visible()
+    return NS.IsSkillModeVisible(skill, "missing", mode)
+  end
+
+  IN_COMBAT = true
+  setUnit("target", "GUID-SEALS", "圣印目标")
+  SPELL_USABLE[20154] = false
+  SPELL_NO_POWER[20154] = true
+  CD_READY = false
+  check("圣印：CDM 明确无、有敌人时显示，不检查可用性", visible() == true)
+  IN_COMBAT = false
+  check("圣印：脱战仍显示", visible() == true)
+  IN_COMBAT = true
+  UNITS = {}
+  check("圣印：无目标隐藏", visible() == false)
+  setUnit("target", "GUID-SEALS", "圣印目标")
+  CAN_ATTACK = false
+  check("圣印：非敌对目标隐藏", visible() == false)
+  CAN_ATTACK = true
+  TARGET_DEAD = true
+  check("圣印：死亡目标隐藏", visible() == false)
+  TARGET_DEAD = false
+
+  sealFrame.auraDataUnit = "player"
+  NS.ResetCDMCache()
+  check("圣印：任意圣印存在时隐藏", visible() == false)
+  sealFrame.auraDataUnit = "target"
+  NS.ResetCDMCache()
+  check("圣印：target 单位不算自身存在", visible() == true)
+  sealFrame.auraDataUnit = nil
+  NS.ResetCDMCache()
+  check("圣印：auraDataUnit 清空后恢复缺失", visible() == true)
+  for i, frame in ipairs(BuffIconCooldownViewer.itemFramePool.items) do
+    if frame == sealFrame then
+      table.remove(BuffIconCooldownViewer.itemFramePool.items, i)
+      break
+    end
+  end
+  NS.ResetCDMCache()
+  check("圣印：CDM 读不到时隐藏", visible() == false)
+
+  local essentialFrame = {
+    cooldownID = 200339,
+    cooldownInfo = { spellID = 1323522, linkedSpellIDs = { 1323522, 20165, 20166 } },
+    isActive = true,
+    auraDataUnit = "player",
+  }
+  table.insert(EssentialCooldownViewer.itemFramePool.items, essentialFrame)
+  NS.ResetCDMCache()
+  check("圣印：命中 category 0 条目时同样按 auraDataUnit 判存在", visible() == false)
+  essentialFrame.auraDataUnit = nil
+  NS.ResetCDMCache()
+  check("圣印：category 0 条目无自身光环时显示缺失", visible() == true)
+  for i, frame in ipairs(EssentialCooldownViewer.itemFramePool.items) do
+    if frame == essentialFrame then
+      table.remove(EssentialCooldownViewer.itemFramePool.items, i)
+      break
+    end
+  end
+  NS.ResetCDMCache()
+
+  LEARNED[20154] = false
+  NS.skillLearned.seals = nil
+  check("圣印：未学会时隐藏", visible() == false)
+
+  for _, spellId in ipairs(expected) do LEARNED[spellId] = nil end
+  NS.skillLearned.seals = nil
+  NS.ResetCDMCache()
   UnitClass = originalUnitClass
   resetState()
   for _, rogueSkill in ipairs(NS.Areas.Skills()) do

@@ -31,6 +31,15 @@ local PALADIN_BLESSING_IDS = {
   20217, 25290, 25291, 25782, 25894, 25898, 25916, 25918,
 }
 
+-- 圣骑士可学的全部圣印各等级；只用于「任意一个已学会即算已学会」。
+-- 来自 1.60.1.71619/71542 客户端 DB2 圣骑士技能线里名为 Seal of… 的法术。
+local PALADIN_SEAL_IDS = {
+  20154, 20162, 20163, 20164, 20165, 20166, 20287, 20288, 20289, 20290, 20291,
+  20292, 20293, 20305, 20306, 20307, 20308, 20347, 20348, 20349, 20356, 20357,
+  20375, 20419, 20421, 20422, 20423, 20915, 20918, 20919, 20920, 21082, 21084,
+  407798, 407799, 1311649, 1311656,
+}
+
 -- 职业技能与天赋的静态规则统一按职业 token 收纳；职业无关的枚举留在外面。
 ns.classRules = {
   ROGUE = {
@@ -412,11 +421,19 @@ ns.classRules = {
           { unit = "player", ids = PALADIN_BLESSING_IDS, present = false },
         },
       },
+      seals_missing = {
+        cdm = { { name = "seals", present = false } },
+      },
     },
     cdmAuras = {
       righteous_fury = {
         cooldownID = 200289,
         ids = { 25780 },
+        unit = "player",
+      },
+      seals = {
+        cooldownID = 200340,
+        ids = { 1323522 },
         unit = "player",
       },
     },
@@ -476,6 +493,23 @@ ns.classRules = {
             usable = false,
             special = "blessings_missing",
             description = "非战斗，目标可攻击，自身没有力量祝福、王者祝福、智慧祝福时显示",
+          },
+        },
+      },
+      seals = {
+        name = "圣印",
+        group = "general",
+        order = 5,
+        texture = 1030100,
+        spells = PALADIN_SEAL_IDS,
+        modes = {
+          [ns.Mode.MISSING] = {
+            combat = "all",
+            needTarget = "enemy",
+            usable = false,
+            special = "seals_missing",
+            description = "目标可攻击，自身没有圣印时显示",
+            cdmWarning = "需要在暴雪CDM配置圣印监控才生效",
           },
         },
       },
