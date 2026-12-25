@@ -525,6 +525,25 @@ ns.classRules = {
       },
     },
   },
+  WARLOCK = {
+    talents = {
+      nightfall = { treeID = 1116, nodeID = 105914, maxRank = 2 },
+    },
+    skills = {
+      nightfall = {
+        name = "夜幕",
+        group = 11629,
+        order = 1,
+        learnedTalent = "nightfall",
+        modes = {
+          [ns.Mode.SELF_BUFF] = {
+            auraIDs = { 17941 },
+            description = "获得暗影冥思效果时显示，暗影箭施放或效果结束即消失",
+          },
+        },
+      },
+    },
+  },
 }
 
 for _, class in pairs(ns.classRules) do

@@ -453,6 +453,14 @@ ns.GetTalentRank = GetTalentRank
 
 function ns.IsSkillLearned(skill)
   if type(IsSpellKnown) ~= "function" then return true end
+  local talentKey = skill.learnedTalent
+  if talentKey then
+    local class = ns.GetClassRules()
+    local talent = class and class.talents and class.talents[talentKey]
+    if not talent then return false end
+    local rank = GetTalentRank(talent)
+    return type(rank) == "number" and rank >= 1
+  end
   local check = skill.learnedSpell
   if check then
     local ok, known = pcall(IsSpellKnown, check)
