@@ -2454,54 +2454,44 @@ local function BuildSettingsPage()
   page:SetSize(580, 600)
 
   local intro = NewLabel(page, "GameFontHighlight",
-    "Ding 是战斗提醒插件：根据战斗状态、目标、施法资源和技能状态，在屏幕指定位置提示当前需要关注的技能，帮你更快判断下一步该按什么。", nil, 560)
+    "Ding 是一款战斗提醒插件：它会根据战斗状态、目标、资源和技能状态，在屏幕指定位置提示你此刻需要关注的技能。\n"
+    .. "Ding 的界面沿用暴雪原生风格，交互参考暴雪 CDM，简单易用。", nil, 560)
   intro:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
   intro:SetJustifyH("LEFT")
   intro:SetWordWrap(true)
 
-  local typeTitle = NewLabel(page, "GameFontNormalLarge", "区域类型", COLOR.gold)
-  typeTitle:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -20)
-  local typeText = NewLabel(page, "GameFontHighlight",
-    "技能区域：按你设置的优先级显示技能图标（就绪、冷却、缺失）。\n"
-    .. "追踪区域：显示自身或目标追踪的特殊光环。\n"
-    .. "目标区域：显示你施加给当前目标的减益。", nil, 560)
-  typeText:SetPoint("TOPLEFT", typeTitle, "BOTTOMLEFT", 0, -8)
-  typeText:SetJustifyH("LEFT")
-  typeText:SetWordWrap(true)
-
-  local modeTitle = NewLabel(page, "GameFontNormalLarge", "监控类型", COLOR.gold)
-  modeTitle:SetPoint("TOPLEFT", typeText, "BOTTOMLEFT", 0, -20)
-  local modeText = NewLabel(page, "GameFontHighlight",
-    "就绪：技能可以使用时显示。\n"
-    .. "冷却：技能正在冷却时显示。\n"
-    .. "缺失：需要维持的光环或状态缺失时显示。\n"
-    .. "追踪：自身或目标追踪的特殊光环存在时显示。\n"
-    .. "目标：你施加给当前目标的减益存在时显示。", nil, 560)
-  modeText:SetPoint("TOPLEFT", modeTitle, "BOTTOMLEFT", 0, -8)
-  modeText:SetJustifyH("LEFT")
-  modeText:SetWordWrap(true)
+  local areaTitle = NewLabel(page, "GameFontNormalLarge", "区域管理", COLOR.gold)
+  areaTitle:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -20)
+  local areaText = NewLabel(page, "GameFontHighlight",
+    "要显示提醒，需要先在左侧新增区域并选择区域类型，再到右侧把需要监控的技能和监控类型从「不显示」拖入「显示」。完成配置后，满足条件的提醒才会显示。\n\n"
+    .. "区域支持新增、重命名和删除，可以按自己的习惯创建多个区域，分别管理不同提醒；\n\n"
+    .. "每个区域的提醒内容、图标样式、位置和显隐均可独立设置，并可在编辑模式中与暴雪原生框体一起布局。每个角色还可保存多套方案，支持复制、重命名和导入导出。\n\n"
+    .. "区域分为技能区域、追踪区域和目标区域。受暴雪原生接口限制，不同监控类型的实现方式不同，无法放在同一个区域内监控，因此需要根据要监控的内容选择对应的区域类型。", nil, 560)
+  areaText:SetPoint("TOPLEFT", areaTitle, "BOTTOMLEFT", 0, -8)
+  areaText:SetJustifyH("LEFT")
+  areaText:SetWordWrap(true)
 
   local skillTitle = NewLabel(page, "GameFontNormalLarge", "区域与技能", COLOR.gold)
-  skillTitle:SetPoint("TOPLEFT", modeText, "BOTTOMLEFT", 0, -20)
+  skillTitle:SetPoint("TOPLEFT", areaText, "BOTTOMLEFT", 0, -20)
   local skillText = NewLabel(page, "GameFontHighlight",
-    "在这里新建、改名或删除区域，并为每个区域选择要监控的技能。也可以直接在聊天框输入 /ding 打开 Ding 配置窗口。", nil, 560)
+    "在这里新增、重命名和删除区域，也可以直接在聊天框输入 /ding 打开配置窗口", nil, 560)
   skillText:SetPoint("TOPLEFT", skillTitle, "BOTTOMLEFT", 0, -8)
   skillText:SetJustifyH("LEFT")
   skillText:SetWordWrap(true)
-  local open = NewButton(page, "打开 Ding 配置", 160, 28, function()
+  local open = NewButton(page, "配置界面", 160, 28, function()
     DismissSettingsPanel()
     C.Open()
   end)
   open:SetPoint("TOPLEFT", skillText, "BOTTOMLEFT", 0, -12)
 
-  local editTitle = NewLabel(page, "GameFontNormalLarge", "位置与图标样式", COLOR.gold)
+  local editTitle = NewLabel(page, "GameFontNormalLarge", "位置与图标", COLOR.gold)
   editTitle:SetPoint("TOPLEFT", open, "BOTTOMLEFT", 0, -24)
   local editText = NewLabel(page, "GameFontHighlight",
-    "区域的具体位置、对齐、图标尺寸、间距和显隐需要在编辑模式里调整。", nil, 560)
+    "在这里配置区域的位置和显隐、图标的对齐方式、尺寸、间距。", nil, 560)
   editText:SetPoint("TOPLEFT", editTitle, "BOTTOMLEFT", 0, -8)
   editText:SetJustifyH("LEFT")
   editText:SetWordWrap(true)
-  local edit = NewButton(page, "进入编辑模式", 140, 28, function()
+  local edit = NewButton(page, "编辑模式", 140, 28, function()
     DismissSettingsPanel()
     C.EnterEditMode()
   end)
@@ -2514,10 +2504,8 @@ local function BuildSettingsPage()
   hint:SetWordWrap(true)
 
   C.settingsIntro = intro
-  C.settingsTypeTitle = typeTitle
-  C.settingsTypeText = typeText
-  C.settingsModeTitle = modeTitle
-  C.settingsModeText = modeText
+  C.settingsAreaTitle = areaTitle
+  C.settingsAreaText = areaText
   C.settingsSkillTitle = skillTitle
   C.settingsSkillText = skillText
   C.settingsEditTitle = editTitle

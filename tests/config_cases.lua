@@ -945,27 +945,29 @@ check("设置页：进入 AddOns 列表", #SETTINGS_ADDON_CATEGORIES == 1
 C.InitConfigSettings()
 check("设置页：重复初始化不注册第二份 Ding",
   #SETTINGS_CATEGORIES == 1 and #SETTINGS_ADDON_CATEGORIES == 1)
-check("设置页：显示插件简介、区域类型、监控类型、入口和快捷键提示",
-  C.settingsIntro:GetText():find("Ding 是战斗提醒插件", 1, true)
+local settingsIntro = "Ding 是一款战斗提醒插件：它会根据战斗状态、目标、资源和技能状态，在屏幕指定位置提示你此刻需要关注的技能。\n"
+  .. "Ding 的界面沿用暴雪原生风格，交互参考暴雪 CDM，简单易用。"
+local settingsArea = "要显示提醒，需要先在左侧新增区域并选择区域类型，再到右侧把需要监控的技能和监控类型从「不显示」拖入「显示」。完成配置后，满足条件的提醒才会显示。\n\n"
+  .. "区域支持新增、重命名和删除，可以按自己的习惯创建多个区域，分别管理不同提醒；\n\n"
+  .. "每个区域的提醒内容、图标样式、位置和显隐均可独立设置，并可在编辑模式中与暴雪原生框体一起布局。每个角色还可保存多套方案，支持复制、重命名和导入导出。\n\n"
+  .. "区域分为技能区域、追踪区域和目标区域。受暴雪原生接口限制，不同监控类型的实现方式不同，无法放在同一个区域内监控，因此需要根据要监控的内容选择对应的区域类型。"
+check("设置页：简介沿用 README 文案，两句之间只换行不空行",
+  C.settingsIntro:GetText() == settingsIntro
   and not C.settingsIntro:GetText():find("盗贼", 1, true)
-  and C.settingsIntro:GetText():find("战斗状态、目标、施法资源和技能状态", 1, true)
-  and C.settingsTypeTitle:GetText() == "区域类型"
-  and C.settingsTypeText:GetText():find("技能区域：按你设置的优先级显示技能图标（就绪、冷却、缺失）。", 1, true)
-  and C.settingsTypeText:GetText():find("追踪区域：显示自身或目标追踪的特殊光环。", 1, true)
-  and C.settingsTypeText:GetText():find("目标区域：显示你施加给当前目标的减益。", 1, true)
-  and C.settingsModeTitle:GetText() == "监控类型"
-  and C.settingsModeText:GetText():find("就绪：技能可以使用时显示。", 1, true)
-  and C.settingsModeText:GetText():find("冷却：技能正在冷却时显示。", 1, true)
-  and C.settingsModeText:GetText():find("缺失：需要维持的光环或状态缺失时显示。", 1, true)
-  and C.settingsModeText:GetText():find("追踪：自身或目标追踪的特殊光环存在时显示。", 1, true)
-  and C.settingsModeText:GetText():find("目标：你施加给当前目标的减益存在时显示。", 1, true)
-  and C.settingsSkillText:GetText():find("新建、改名或删除区域", 1, true)
-  and C.settingsSkillText:GetText():find("/ding", 1, true)
-  and C.settingsOpenButton:GetText() == "打开 Ding 配置"
-  and C.settingsEditTitle:GetText() == "位置与图标样式"
-  and C.settingsEditText:GetText():find("编辑模式", 1, true)
-  and C.settingsEditButton:GetText() == "进入编辑模式"
-  and C.settingsHint:GetText():find("显示/隐藏配置窗口", 1, true)
+  and not C.settingsIntro:GetText():find("施法资源", 1, true))
+check("设置页：区域管理替换原区域类型/监控类型，四段之间空行",
+  C.settingsAreaTitle:GetText() == "区域管理"
+  and C.settingsAreaText:GetText() == settingsArea
+  and C.settingsTypeTitle == nil and C.settingsTypeText == nil
+  and C.settingsModeTitle == nil and C.settingsModeText == nil)
+check("设置页：区域与技能、位置与图标、按钮和快捷键提示",
+  C.settingsSkillTitle:GetText() == "区域与技能"
+  and C.settingsSkillText:GetText() == "在这里新增、重命名和删除区域，也可以直接在聊天框输入 /ding 打开配置窗口"
+  and C.settingsOpenButton:GetText() == "配置界面"
+  and C.settingsEditTitle:GetText() == "位置与图标"
+  and C.settingsEditText:GetText() == "在这里配置区域的位置和显隐、图标的对齐方式、尺寸、间距。"
+  and C.settingsEditButton:GetText() == "编辑模式"
+  and C.settingsHint:GetText() == "快捷键：在「设置选项 → 快捷键设置 → 插件 → Ding」里为「显示/隐藏配置窗口」绑定按键。"
   and C.settingsPage:GetHeight() == 600)
 
 SettingsPanel.shown = true
