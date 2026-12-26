@@ -175,6 +175,43 @@ end
 function GameTooltip:Show() TOOLTIP.shown = true end
 function GameTooltip:Hide() TOOLTIP.shown = false end
 
+HELPTIPS = { active = {}, shownCount = 0, hiddenCount = 0 }
+HelpTip = {
+  Point = {
+    TopEdgeLeft = 1, TopEdgeCenter = 2, TopEdgeRight = 3,
+    BottomEdgeLeft = 4, BottomEdgeCenter = 5, BottomEdgeRight = 6,
+    RightEdgeTop = 7, RightEdgeCenter = 8, RightEdgeBottom = 9,
+    LeftEdgeTop = 10, LeftEdgeCenter = 11, LeftEdgeBottom = 12,
+  },
+  Alignment = { Left = 1, Center = 2, Right = 3 },
+  ButtonStyle = { None = 1, Close = 2, Okay = 3, GotIt = 4, Next = 5, Exit = 6 },
+}
+function HelpTip:Show(parent, info, relativeRegion)
+  HELPTIPS.shownCount = HELPTIPS.shownCount + 1
+  HELPTIPS.active[parent] = { info = info, relativeRegion = relativeRegion }
+  HELPTIPS.lastParent = parent
+  HELPTIPS.lastRelative = relativeRegion
+  HELPTIPS.last = info
+  return true
+end
+function HelpTip:HideAll(parent)
+  if HELPTIPS.active[parent] then
+    HELPTIPS.active[parent] = nil
+    HELPTIPS.hiddenCount = HELPTIPS.hiddenCount + 1
+  end
+end
+function HelpTip:Hide(parent, text)
+  local tip = HELPTIPS.active[parent]
+  if tip and (not text or tip.info.text == text) then
+    HELPTIPS.active[parent] = nil
+    HELPTIPS.hiddenCount = HELPTIPS.hiddenCount + 1
+  end
+end
+function HelpTip:IsShowing(parent, text)
+  local tip = HELPTIPS.active[parent]
+  return tip ~= nil and (not text or tip.info.text == text)
+end
+
 PROFILE_NOW = 0
 function debugprofilestop() return PROFILE_NOW end
 function GetFramerate() return 60 end
@@ -526,7 +563,7 @@ function CreateFrame(ftype, name, parent, template)
     function t:SetJustifyH(v) t.justifyH = v end
     function t:SetJustifyV(v) t.justifyV = v end
     function t:SetWordWrap(v) t.wordWrap = v end
-    function t:SetFont() end
+    function t:SetFont(path, size, flags) t.font = path; t.fontSize = size; t.fontFlags = flags end
     function t:SetShadowOffset() end
     function t:SetShadowColor() end
     function t:SetTextColor(r, g, b) self.color = { r, g, b } end

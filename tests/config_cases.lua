@@ -557,12 +557,36 @@ check("标签：首页用 LargeSideTabButtonTemplate、55×55、锚在窗口右�
 check("标签：首页标签为当前职业图标动态 atlas，32×32",
   UI.homeTab.Icon.atlas == "classicon-rogue" and UI.homeTab.Icon.size[1] == 32
   and UI.homeTab.Icon.size[2] == 32)
-check("标签：＋标签用原生 editmode-new-layout-plus 18×18，tooltipText 为新建区域",
-  UI.plusTab.Icon.atlas == "editmode-new-layout-plus"
+check("标签：＋标签用原生 editmode-new-layout-plus 18×18、整体缩到 40×40 并左边缘对齐",
+  UI.plusTab.template == "LargeSideTabButtonTemplate"
+  and UI.plusTab.size[1] == 55 and UI.plusTab.size[2] == 55
+  and math.abs((UI.plusTab.scale or 1) - 40 / 55) < 0.0001
+  and UI.plusTab.Icon.atlas == "editmode-new-layout-plus"
   and UI.plusTab.Icon.size[1] == 18 and UI.plusTab.Icon.size[2] == 18
   and UI.plusTab.tooltipText == "新建区域"
+  and UI.plusTab.checked == false
   and UI.plusTab.lastPoint and UI.plusTab.lastPoint.relativeTo == UI.homeTab
-  and UI.plusTab.lastPoint.point == "TOP" and UI.plusTab.lastPoint.y == -3)
+  and UI.plusTab.lastPoint.point == "TOPLEFT"
+  and UI.plusTab.lastPoint.relativePoint == "BOTTOMLEFT"
+  and UI.plusTab.lastPoint.x == 0 and UI.plusTab.lastPoint.y == -3)
+local hintInfo = HELPTIPS.active[C.frame] and HELPTIPS.active[C.frame].info
+check("引导：无区域时＋标签上有原生 HelpTip（气泡不随＋缩放，箭头仍指向＋），文案/懂了/右侧指向",
+  hintInfo ~= nil and hintInfo.text == "新建区域后配置区域内监控，点击这里新建第一个区域"
+  and HELPTIPS.lastParent == C.frame and HELPTIPS.lastRelative == UI.plusTab
+  and hintInfo.buttonStyle == HelpTip.ButtonStyle.GotIt
+  and hintInfo.targetPoint == HelpTip.Point.RightEdgeCenter
+  and hintInfo.alignment == HelpTip.Alignment.Center
+  and hintInfo.autoHideWhenTargetHides == true)
+local hintShows = HELPTIPS.shownCount
+if hintInfo and hintInfo.onAcknowledgeCallback then hintInfo.onAcknowledgeCallback() end
+HELPTIPS.active[C.frame] = nil
+C.Refresh()
+check("引导：点「懂了」后同一次窗口里普通刷新不再次弹出",
+  HELPTIPS.shownCount == hintShows and HELPTIPS.active[C.frame] == nil)
+C.Close()
+C.Open()
+check("引导：关闭窗口再打开、仍无区域时重新显示 HelpTip",
+  HELPTIPS.active[C.frame] ~= nil and HELPTIPS.shownCount == hintShows + 1)
 check("标签：首页顶部紧凑行在 fixedHead 内，不在 ScrollChild 内",
   UI.compactRow and UI.compactRow.parent == UI.fixedHead
   and UI.compactName and UI.compactTextW and UI.compactName:GetText() == "Rogue"
@@ -1248,6 +1272,7 @@ local trackArea = NS.Areas.Find("area_1")
 check("配置：创建追踪区域并自动选中它",
   trackArea and trackArea.type == "track" and trackArea.name == "追踪"
   and C.view == "area" and C.selectedAreaId == "area_1")
+check("引导：创建第一个区域后 HelpTip 自动隐藏", HELPTIPS.active[C.frame] == nil)
 check("界面：成功创建关闭弹窗后也清空弹窗临时控件引用",
   C.dialog == nil and not UI.modal:IsShown()
   and UI.modalTitle == nil and UI.modalNameBox == nil and UI.modalConfirm == nil
@@ -1287,16 +1312,29 @@ click(UI.modalConfirm)
 local skillArea = NS.Areas.Find("area_2")
 check("配置：创建技能区域成功，id 递增", skillArea and skillArea.type == "skill"
   and skillArea.name == "爆发" and #NS.Areas.List() == 2)
+local sortHint = HELPTIPS.active[C.frame] and HELPTIPS.active[C.frame].info
+check("引导：新建技能区域后，显示标题上弹出排序 HelpTip（懂了、箭头指向显示标题）",
+  sortHint ~= nil
+  and sortHint.text == "左右拖动图标可调整顺序：最左侧优先级最高，越往右优先级越低；超出显示数量上限时，只显示靠前的图标"
+  and sortHint.buttonStyle == HelpTip.ButtonStyle.GotIt
+  and sortHint.targetPoint == HelpTip.Point.BottomEdgeCenter
+  and sortHint.alignment == HelpTip.Alignment.Center
+  and sortHint.autoHideWhenTargetHides == true
+  and HELPTIPS.lastParent == C.frame
+  and HELPTIPS.lastRelative == UI.displayHeader)
 click(UI.plusTab)
 UI.modalNameBox:SetText("目标区")
 chooseAreaType("target")
 click(UI.modalConfirm)
 local targetArea = NS.Areas.Find("area_3")
 check("配置：创建目标区域成功", targetArea and targetArea.type == "target" and #NS.Areas.List() == 3)
+check("引导：新建追踪/目标区域不弹排序 HelpTip，切换时原提示消失",
+  HELPTIPS.active[C.frame] == nil)
 
 -- 3. 区域页：固定头、区域标签、两段图标池、8 列、tooltip、拖放添加/排序/移除/取消。
 click(areaRow("area_2"))
 check("配置：点击右侧区域标签切到技能区域页", C.view == "area" and C.selectedAreaId == "area_2")
+check("引导：再次打开已有技能区域不重复弹排序 HelpTip", HELPTIPS.active[C.frame] == nil)
 check("标签：选中区域标签 checked，其余未选中；区域名首字为「爆」",
   areaRow("area_2").checked == true and UI.homeTab.checked == false
   and areaRow("area_1").checked == false and areaRow("area_3").checked == false
@@ -1346,6 +1384,19 @@ check("界面：区域页区域名固定在 fixedHead，显示/不显示为 368 
   and UI.displayHeader.lastPoint.x == 7 and UI.displayHeader.lastPoint.y == 0
   and UI.hiddenHeader.lastPoint.relativeTo == UI.rightContent
   and UI.hiddenHeader.lastPoint.x == 7 and UI.hiddenHeader.lastPoint.y == -96)
+check("界面：技能区域标题显示 13 号白色「技能区域」标签：距标题 2px、下移 2px，标题仍居中",
+  UI.areaTypeLabel ~= nil and UI.areaTypeLabel.parent == UI.fixedHead
+  and UI.areaTypeLabel:GetText() == "技能区域"
+  and UI.areaTypeLabel.font == "Fonts\\ARKai_T.ttf" and UI.areaTypeLabel.fontSize == 13
+  and UI.areaTypeLabel.color and UI.areaTypeLabel.color[1] == 1
+  and UI.areaTypeLabel.color[2] == 1 and UI.areaTypeLabel.color[3] == 1
+  and UI.areaTypeLabel.lastPoint and UI.areaTypeLabel.lastPoint.point == "LEFT"
+  and UI.areaTypeLabel.lastPoint.relativeTo == UI.areaTitle
+  and UI.areaTypeLabel.lastPoint.relativePoint == "RIGHT"
+  and UI.areaTypeLabel.lastPoint.x == 2 and UI.areaTypeLabel.lastPoint.y == -2
+  and UI.areaTitle.lastPoint and UI.areaTitle.lastPoint.point == "CENTER"
+  and UI.areaTitle.lastPoint.relativeTo == UI.fixedHead
+  and UI.areaTitle.lastPoint.x == 0 and UI.areaTitle.lastPoint.y == -20.5)
 local gearButton, deleteButton = UI.renameButton, UI.deleteButton
 check("界面：区域页两枚操作图标固定在 fixedHead：24×24 完整 Pencil-Icon + 20×20 红色禁止",
   gearButton and deleteButton and gearButton.parent == UI.fixedHead and deleteButton.parent == UI.fixedHead
@@ -1377,9 +1428,9 @@ check("界面：取消删除确认后区域与选中不变",
   C.dialog == nil and NS.Areas.Find("area_2") ~= nil and C.selectedAreaId == "area_2")
 hover(deleteButton, false)
 hover(UI.displayHeader, true)
-check("界面：技能区域「显示」标题 Tooltip 提示从左到右优先、可拖动排序",
+check("界面：技能区域「显示」标题 Tooltip 按定稿提示左右拖动排序、左侧优先与超出上限时只显示靠前图标",
   TOOLTIP.shown and #TOOLTIP.lines == 1
-  and TOOLTIP.lines[1] == "显示区从左到右依次优先，拖动图标可以调整顺序。")
+  and TOOLTIP.lines[1] == "左右拖动图标可调整顺序：最左侧优先级最高，越往右优先级越低；超出显示数量上限时，只显示靠前的图标")
 hover(UI.displayHeader, false)
 
 --[==[ 旧区域页左侧行/16px 齿轮/5 列/底部常驻说明用例（已由上面新布局用例取代）。
@@ -1657,10 +1708,14 @@ click(areaRow("area_1"))
 check("说明：追踪区域页不再显示底部说明，固定在顶部的是区域名「追踪」",
   UI.areaDescription == nil and UI.noteText == nil and UI.noteHintText == nil
   and UI.areaTitle:GetText() == "追踪")
+check("界面：追踪区域标题右侧类型标签为「追踪区域」",
+  UI.areaTypeLabel ~= nil and UI.areaTypeLabel:GetText() == "追踪区域"
+  and UI.areaTypeLabel.lastPoint and UI.areaTypeLabel.lastPoint.relativeTo == UI.areaTitle)
+GameTooltip:Hide()
 hover(UI.displayHeader, true)
-check("track：显示标题 Tooltip 说明顺序由原生框架决定、不能手动排序",
-  TOOLTIP.shown and #TOOLTIP.lines == 1
-  and TOOLTIP.lines[1] == "显示区顺序由暴雪原生框架决定，不能手动排序。")
+check("track：「显示」标题不再挂顺序提示，悬停不弹 Tooltip",
+  UI.displayHeader:GetScript("OnEnter") == nil and UI.displayHeader:GetScript("OnLeave") == nil
+  and TOOLTIP.shown == false)
 hover(UI.displayHeader, false)
 check("track：不显示区只列当前类型可用的追踪光环",
   #UI.hiddenTiles == #NS.Areas.EligibleOptions("track"))
@@ -1706,10 +1761,14 @@ click(areaRow("area_3"))
 check("说明：目标区域页不再显示底部说明，固定在顶部的是区域名「目标区」",
   UI.areaDescription == nil and UI.noteText == nil and UI.noteHintText == nil
   and UI.areaTitle:GetText() == "目标区")
+check("界面：目标区域标题右侧类型标签为「目标区域」",
+  UI.areaTypeLabel ~= nil and UI.areaTypeLabel:GetText() == "目标区域"
+  and UI.areaTypeLabel.lastPoint and UI.areaTypeLabel.lastPoint.relativeTo == UI.areaTitle)
+GameTooltip:Hide()
 hover(UI.displayHeader, true)
-check("target：显示标题 Tooltip 同样提示不能手动排序",
-  TOOLTIP.shown and #TOOLTIP.lines == 1
-  and TOOLTIP.lines[1] == "显示区顺序由暴雪原生框架决定，不能手动排序。")
+check("target：「显示」标题不再挂顺序提示，悬停不弹 Tooltip",
+  UI.displayHeader:GetScript("OnEnter") == nil and UI.displayHeader:GetScript("OnLeave") == nil
+  and TOOLTIP.shown == false)
 hover(UI.displayHeader, false)
 check("target：不显示区只列目标光环", #UI.hiddenTiles == #NS.Areas.EligibleOptions("target"))
 local deathMarkTargetTile = modeTile(UI.hiddenTiles, "death_mark", "targetdebuff")
@@ -1860,13 +1919,16 @@ check("删除：刷新结果不再包含该区域", not stillDisplayed)
 check("删除：当前选中区域被删后选择相邻区域，区域页顶部标题同步为相邻区域名",
   C.view == "area" and C.selectedAreaId == "area_2" and UI.areaTitle ~= nil
   and UI.areaTitle:GetText() == "新爆发"
+  and UI.areaTypeLabel ~= nil and UI.areaTypeLabel:GetText() == "技能区域"
+  and UI.areaTypeLabel.lastPoint and UI.areaTypeLabel.lastPoint.relativeTo == UI.areaTitle
   and not hasText(UI.rightContent, "新爆发（技能区域）")
   and #UI.areaTabs == 2 and UI.plusTab.lastPoint.relativeTo == UI.areaTabs[2])
 
 -- 9. 编辑模式互斥与进入编辑模式的原生入口。
 C.Close()
 C.Open()
-check("配置：页面正常重开", C.frame:IsShown() and C.view == "pool")
+check("配置：页面正常重开，回到技能池后区域类型标签已清空",
+  C.frame:IsShown() and C.view == "pool" and UI.areaTypeLabel == nil)
 local openCountBefore = #NS.Areas.List()
 E.editing = true
 local createdWhileEditing, createErr = NS.Areas.Create("不允许", "skill")
@@ -2584,4 +2646,82 @@ click(UI.modalCancel)
 C.Close()
 DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
 NS.GetCharacterDB()
+
+C.Open()
+C.collapsed["area_1"] = { show = true }
+click(UI.plusTab)
+UI.modalNameBox:SetText("排序")
+chooseAreaType("skill")
+click(UI.modalConfirm)
+local collapsedHintArea = NS.Areas.Find("area_1")
+check("引导：新建技能区域时即使显示区已折叠且无图标也弹排序 HelpTip",
+  collapsedHintArea and collapsedHintArea.type == "skill"
+  and C.collapsed["area_1"] and C.collapsed["area_1"].show == true
+  and UI.displayHeader.collapsed == true
+  and HELPTIPS.active[C.frame] ~= nil
+  and HELPTIPS.active[C.frame].info.text == "左右拖动图标可调整顺序：最左侧优先级最高，越往右优先级越低；超出显示数量上限时，只显示靠前的图标"
+  and HELPTIPS.lastRelative == UI.displayHeader)
+HELPTIPS.active[C.frame] = nil
+C.Refresh()
+check("引导：排序 HelpTip 关闭后刷新不重复，折叠状态保持",
+  HELPTIPS.active[C.frame] == nil and UI.displayHeader.collapsed == true)
+click(UI.plusTab)
+UI.modalNameBox:SetText("再次排序")
+chooseAreaType("skill")
+click(UI.modalConfirm)
+check("引导：每次新建技能区域都会重新弹排序 HelpTip",
+  NS.Areas.Find("area_2") ~= nil and HELPTIPS.active[C.frame] ~= nil
+  and HELPTIPS.lastRelative == UI.displayHeader)
+C.Close()
+C.collapsed = {}
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+NS.GetCharacterDB()
 advance(0)
+
+-- 16. 右侧区域标签字标：取名称第一个字符（字母/数字/-/_ 与汉字一视同仁），不再按类型图标兜底。
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} }, activeScheme = "默认", otherSchemes = {} }
+NS.GetCharacterDB()
+E.editing = false
+local _glyphCases = {
+  { name = "asdas", areaType = "skill", glyph = "a" },
+  { name = "Raid1", areaType = "skill", glyph = "R" },
+  { name = "1号", areaType = "track", glyph = "1" },
+  { name = "a重", areaType = "target", glyph = "a" },
+  { name = "-abc", areaType = "skill", glyph = "-" },
+  { name = "_a", areaType = "skill", glyph = "_" },
+  { name = "重要", areaType = "skill", glyph = "重" },
+}
+for i, case in ipairs(_glyphCases) do
+  local area, err = NS.Areas.Create(case.name, case.areaType)
+  check("字标：区域「" .. case.name .. "」创建成功", area ~= nil and err == nil)
+end
+C.Open()
+for i, case in ipairs(_glyphCases) do
+  local area = NS.Areas.Find("area_" .. i)
+  local tab = areaRow("area_" .. i)
+  check("字标：「" .. case.name .. "」显示名称第一个字符「" .. case.glyph .. "」而不是区域类型图标",
+    area and area.name == case.name
+    and tab and tab._glyph and tab._glyph:GetText() == case.glyph
+    and tab.Icon.shown == false and tab.Icon.atlas == nil
+    and tab.tooltipText == case.name)
+end
+check("字标：字母/数字/符号/汉字名称的字标顺序与名称首字符一致",
+  #C.tabGlyphTexts == #_glyphCases and table.concat(C.tabGlyphTexts, "") == "aR1a-_重")
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+NS.GetCharacterDB()
+advance(0)
+C.Open()
+check("引导：区域数回到 0 时 HelpTip 再次出现",
+  HELPTIPS.active[C.frame] ~= nil
+  and HELPTIPS.active[C.frame].info.text == "新建区域后配置区域内监控，点击这里新建第一个区域")
+local hintArea = NS.Areas.Create("引导测试", "skill")
+C.Refresh()
+check("引导：有区域时不显示 HelpTip", HELPTIPS.active[C.frame] == nil)
+NS.Areas.Delete(hintArea.id)
+C.Refresh()
+check("引导：删掉最后一个区域后 HelpTip 再次出现", HELPTIPS.active[C.frame] ~= nil)
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+NS.GetCharacterDB()

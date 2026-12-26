@@ -71,15 +71,19 @@ check("方案数据：名称校验（空白/同名）", select(1, S.ValidateName
   and select(1, S.ValidateName("默认")) == nil
   and S.ValidateName("  团本  ") == "团本")
 
--- 1b. 名称白名单与长度：区域名 1–5 个汉字；方案名 1–20 个汉字/字母/数字/-/_。
-check("名称规则：区域名 1–5 个汉字，首尾空白裁剪",
+-- 1b. 名称白名单与长度：区域名 1–5 个字符、方案名 1–20 个字符，共用同一白名单。
+check("名称规则：区域名 1–5 个字符，白名单同方案名，首尾空白裁剪",
   N.ValidateAreaName("重要") == "重要"
   and N.ValidateAreaName("  重要  ") == "重要"
-  and N.ValidateAreaName("一二三四五") == "一二三四五")
-check("名称规则：区域名超 5 个汉字或含非汉字拒绝",
-  N.ValidateAreaName("一二三四五六") == nil
-  and N.ValidateAreaName("追踪1") == nil
-  and N.ValidateAreaName("abc") == nil
+  and N.ValidateAreaName("一二三四五") == "一二三四五"
+  and N.ValidateAreaName("追踪1") == "追踪1"
+  and N.ValidateAreaName("abc") == "abc"
+  and N.ValidateAreaName("A-1_b") == "A-1_b")
+check("名称规则：区域名仍限 5 字符并拒绝白名单外字符",
+  N.ValidateAreaName("abcdef") == nil
+  and N.ValidateAreaName("一二三四五六") == nil
+  and N.ValidateAreaName("abcde") == "abcde"
+  and N.ValidateAreaName("abcd-") == "abcd-"
   and N.ValidateAreaName("重 要") == nil
   and N.ValidateAreaName("重要!") == nil
   and N.ValidateAreaName("重要😀") == nil
@@ -99,7 +103,8 @@ check("名称规则：方案名超 20 字符或含非法字符拒绝",
   and N.ValidateSchemeName("方案😀") == nil
   and N.ValidateSchemeName("") == nil)
 check("名称规则：前端过滤只保留白名单并截断",
-  N.SanitizeAreaInput("重 a要1！三四五六") == "重要三四五"
+  N.SanitizeAreaInput("重 a要1！三四五六") == "重a要1三"
+  and N.SanitizeAreaInput("A-1_b6") == "A-1_b"
   and N.SanitizeSchemeInput(" 方案A-1_b.2/😀") == "方案A-1_b2"
   and N.SanitizeSchemeInput(string.rep("A", 20) .. "B") == string.rep("A", 20)
   and N.SanitizeSchemeInput("一二三四五六七八九十一二三四五六七八九十甲")
@@ -108,13 +113,19 @@ check("名称规则：ValidateName 同步拒绝非法/超长方案名",
   S.ValidateName(string.rep("汉", 21)) == nil
   and S.ValidateName("Raid 1") == nil
   and S.ValidateName("Raid-1") == "Raid-1")
-local badAreaName, badAreaErr = NS.Areas.Create("abc", "skill")
+local badAreaName, badAreaErr = NS.Areas.Create("重要!", "skill")
+local blankAreaName, blankAreaErr = NS.Areas.Create("a b", "skill")
 local longAreaName = NS.Areas.Create("一二三四五六", "skill")
-local badRename, badRenameErr = NS.Areas.Rename("area_1", "重要1")
+local badRename, badRenameErr = NS.Areas.Rename("area_1", "重要!")
 check("名称规则：区域 Create/Rename 拒绝非法/超长且不改数据",
   badAreaName == nil and type(badAreaErr) == "string"
+  and blankAreaName == nil and type(blankAreaErr) == "string"
   and longAreaName == nil and badRename == nil and type(badRenameErr) == "string"
   and #DingCharacterDB.areas == 2 and DingCharacterDB.areas[1].name == "重要")
+local allowedRename = NS.Areas.Rename("area_1", "A-1_b")
+check("名称规则：区域改名接受字母/数字/-/_（仍限 5 字符）",
+  allowedRename == true and NS.Areas.Find("area_1").name == "A-1_b")
+NS.Areas.Rename("area_1", "重要")
 
 -- 2. 编码解码往返（中文名、小数、布尔、数组、对象）。
 local exported = assert(T.ExportScheme("默认"))
@@ -193,11 +204,16 @@ check("导入校验：编码方案名必填且合规",
 local function areasWithName(areaName)
   return rawPayload({ areas = { { id = "area_1", type = "skill", name = areaName, skills = {} } } })
 end
-check("导入校验：编码内区域名按 1–5 个汉字整单拒绝",
-  T.PlanImport(areasWithName("abc")) == nil
-  and T.PlanImport(areasWithName("重1")) == nil
+local planAbc = T.PlanImport(areasWithName("abc"))
+local planHan1 = T.PlanImport(areasWithName("重1"))
+local planSymbols = T.PlanImport(areasWithName("A-1_b"))
+check("导入校验：编码内区域名按 1–5 字符同一白名单整单校验",
+  planAbc and planAbc.payload.areas[1].name == "abc"
+  and planHan1 and planHan1.payload.areas[1].name == "重1"
+  and planSymbols and planSymbols.payload.areas[1].name == "A-1_b"
   and T.PlanImport(areasWithName("一二三四五六")) == nil
   and T.PlanImport(areasWithName("重 要")) == nil
+  and T.PlanImport(areasWithName("重要!")) == nil
   and assert(T.PlanImport(areasWithName("重要"))).payload.areas[1].name == "重要")
 
 -- 5. 原生布局缺失：两种选择与新增方案语义。
@@ -339,10 +355,10 @@ local function ClickModalCancel()
 end
 assert(UI.plusTab and UI.plusTab._customOnMouseUp)
 UI.plusTab._customOnMouseUp(UI.plusTab, "LeftButton", true)
-check("名称输入：区域名框上限 5，不合规字符与超长静默过滤",
+check("名称输入：区域名框仍限 5 字符，按方案白名单静默过滤超长截断",
   C.dialog and C.dialog.kind == "create"
   and UI.modalNameBox.maxLetters == 5
-  and FireUserText(UI.modalNameBox, "重a要1！二三四五六") == "重要二三四")
+  and FireUserText(UI.modalNameBox, "重a要1！二三四五六") == "重a要1二")
 UI.modalNameBox:SetText("abc123")
 local areaOnChange = UI.modalNameBox:GetScript("OnTextChanged")
 if areaOnChange then areaOnChange(UI.modalNameBox, false) end

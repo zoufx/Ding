@@ -8,7 +8,7 @@ local N = ns.Names
 N.AREA_MAX_CHARS = 5
 N.SCHEME_MAX_CHARS = 20
 
-local AREA_FORMAT_ERROR = "区域名称只能包含 1 到 5 个汉字。"
+local AREA_FORMAT_ERROR = "区域名称只能包含 1 到 5 个汉字、字母、数字、- 或 _。"
 local SCHEME_FORMAT_ERROR = "方案名称只能包含 1 到 20 个汉字、字母、数字、- 或 _。"
 
 function N.Trim(value)
@@ -20,7 +20,7 @@ local function IsHan(codepoint)
   return codepoint >= 0x4E00 and codepoint <= 0x9FFF
 end
 
-local function IsSchemeChar(codepoint)
+local function IsNameChar(codepoint)
   return IsHan(codepoint)
     or (codepoint >= 48 and codepoint <= 57)
     or (codepoint >= 65 and codepoint <= 90)
@@ -80,11 +80,11 @@ local function ValidateName(value, maxChars, isAllowed, emptyMessage, formatErro
 end
 
 function N.ValidateAreaName(value)
-  return ValidateName(value, N.AREA_MAX_CHARS, IsHan, "区域名称不能为空。", AREA_FORMAT_ERROR)
+  return ValidateName(value, N.AREA_MAX_CHARS, IsNameChar, "区域名称不能为空。", AREA_FORMAT_ERROR)
 end
 
 function N.ValidateSchemeName(value)
-  return ValidateName(value, N.SCHEME_MAX_CHARS, IsSchemeChar, "方案名称不能为空。", SCHEME_FORMAT_ERROR)
+  return ValidateName(value, N.SCHEME_MAX_CHARS, IsNameChar, "方案名称不能为空。", SCHEME_FORMAT_ERROR)
 end
 
 local function SanitizeInput(value, maxChars, isAllowed)
@@ -104,11 +104,11 @@ local function SanitizeInput(value, maxChars, isAllowed)
 end
 
 function N.SanitizeAreaInput(value)
-  return SanitizeInput(value, N.AREA_MAX_CHARS, IsHan)
+  return SanitizeInput(value, N.AREA_MAX_CHARS, IsNameChar)
 end
 
 function N.SanitizeSchemeInput(value)
-  return SanitizeInput(value, N.SCHEME_MAX_CHARS, IsSchemeChar)
+  return SanitizeInput(value, N.SCHEME_MAX_CHARS, IsNameChar)
 end
 
 return N

@@ -14,9 +14,7 @@ local N = ns.Names
 local TYPE_LABEL = {}
 for _, def in ipairs(ns.AreaTypeDefs) do TYPE_LABEL[def.value] = def.label end
 local SHOW_SORT_HINT = {
-  [ns.AreaType.SKILL] = "显示区从左到右依次优先，拖动图标可以调整顺序。",
-  [ns.AreaType.TRACK] = "显示区顺序由暴雪原生框架决定，不能手动排序。",
-  [ns.AreaType.TARGET] = "显示区顺序由暴雪原生框架决定，不能手动排序。",
+  [ns.AreaType.SKILL] = "左右拖动图标可调整顺序：最左侧优先级最高，越往右优先级越低；超出显示数量上限时，只显示靠前的图标",
 }
 local MODE_LABEL = {}
 for _, def in ipairs(ns.ModeDefs) do MODE_LABEL[def.value] = def.label end
@@ -258,30 +256,12 @@ local function Utf8Prefix(s, n)
   return s:sub(1, i - 1)
 end
 
-local function IsHanCodePoint(cp)
-  return (cp >= 0x4E00 and cp <= 0x9FFF)
-      or (cp >= 0x3400 and cp <= 0x4DBF)
-      or (cp >= 0xF900 and cp <= 0xFAFF)
-      or (cp >= 0x20000 and cp <= 0x2FA1F)
-end
-
-local function FirstHanChar(s)
+-- 右侧标签取名称第一个字符（汉字/字母/数字/-/_ 一律按名称原样），跳过旧存档可能带有的前导空白。
+local function FirstChar(s)
   if type(s) ~= "string" then return nil end
-  local i = 1
-  while i <= #s do
-    local b = s:byte(i)
-    local len, cp
-    if b >= 0xF0 then len, cp = 4, b - 0xF0
-    elseif b >= 0xE0 then len, cp = 3, b - 0xE0
-    elseif b >= 0xC0 then len, cp = 2, b - 0xC0
-    else len, cp = 1, b end
-    for j = 1, len - 1 do
-      cp = cp * 64 + ((s:byte(i + j) or 0x80) - 0x80)
-    end
-    if IsHanCodePoint(cp) then return s:sub(i, i + len - 1) end
-    i = i + len
-  end
-  return nil
+  local first = Utf8Prefix(s:match("^%s*(.-)$") or "", 1)
+  if first == "" then return nil end
+  return first
 end
 
 local function SplitLabelText(name)
@@ -1275,6 +1255,15 @@ local function BuildAreaHeader(area)
   title:SetPoint("CENTER", head, "TOP", 0, -COMPACT_ROW_CENTER_Y)
   ui.areaTitle = title
 
+  local typeLabel = Track(head, head:CreateFontString(nil, "OVERLAY"))
+  typeLabel:SetFont(FONT, 13, "")
+  typeLabel:SetTextColor(COLOR.white[1], COLOR.white[2], COLOR.white[3], 1)
+  typeLabel:SetShadowOffset(1, -1)
+  typeLabel:SetShadowColor(0, 0, 0, 1)
+  typeLabel:SetText((TYPE_LABEL[area.type] or "") .. "区域")
+  typeLabel:SetPoint("LEFT", title, "RIGHT", 2, -2)
+  ui.areaTypeLabel = typeLabel
+
   local renameButton = Track(head, CreateFrame("Button", nil, head))
   renameButton:SetSize(RENAME_ICON_SIZE, RENAME_ICON_SIZE)
   renameButton:SetPoint("CENTER", head, "TOPRIGHT",
@@ -1324,6 +1313,25 @@ local function OrderedSkillsForHidden()
     return tostring(a.id) < tostring(b.id)
   end)
   return list
+end
+
+local function HideAreaSortHint()
+  if C.frame and type(HelpTip) == "table" and type(HelpTip.Hide) == "function" then
+    HelpTip:Hide(C.frame, SHOW_SORT_HINT[ns.AreaType.SKILL])
+  end
+end
+
+local function ShowAreaSortHint(header)
+  if not C.frame or type(HelpTip) ~= "table" or type(HelpTip.Show) ~= "function" then return end
+  local text = SHOW_SORT_HINT[ns.AreaType.SKILL]
+  if not text then return end
+  HelpTip:Show(C.frame, {
+    text = text,
+    buttonStyle = HelpTip.ButtonStyle.GotIt,
+    targetPoint = HelpTip.Point.BottomEdgeCenter,
+    alignment = HelpTip.Alignment.Center,
+    autoHideWhenTargetHides = true,
+  }, header)
 end
 
 local function BuildArea()
@@ -1424,6 +1432,10 @@ local function BuildArea()
 
   ui.areaContentBottom = lastBottom + 16
   body:SetSize(CONTENT_WIDTH, math.max(SCROLL_H, ui.areaContentBottom))
+  if ui.sortHintAreaId == area.id and area.type == ns.AreaType.SKILL and C.frame:IsShown() then
+    ui.sortHintAreaId = nil
+    ShowAreaSortHint(showHeader)
+  end
 end
 
 -- 选中区域联动运行时只读高亮；选技能池/无选中/窗口关闭/进入编辑模式时清掉。
@@ -1433,7 +1445,31 @@ local function SyncConfigHighlight(areaId)
   end
 end
 
+local PLUS_HINT_TEXT = "新建区域后配置区域内监控，点击这里新建第一个区域"
+
+local function HidePlusHint()
+  if C.frame and type(HelpTip) == "table" and type(HelpTip.Hide) == "function" then
+    HelpTip:Hide(C.frame, PLUS_HINT_TEXT)
+  end
+end
+
+local function ShowPlusHint(plus)
+  if not C.frame or type(HelpTip) ~= "table" or type(HelpTip.Show) ~= "function" then return end
+  -- HelpTip 作为 parent 的子级会继承缩放：parent 用未缩放的配置主窗，relativeRegion 传已缩放的＋标签。
+  HelpTip:Show(C.frame, {
+    text = PLUS_HINT_TEXT,
+    buttonStyle = HelpTip.ButtonStyle.GotIt,
+    targetPoint = HelpTip.Point.RightEdgeCenter,
+    alignment = HelpTip.Alignment.Center,
+    autoHideWhenTargetHides = true,
+    onAcknowledgeCallback = function()
+      if ui.plusTab == plus then ui.plusHintAcknowledged = true end
+    end,
+  }, plus)
+end
+
 local function ClearTabs()
+  HidePlusHint()
   for _, tab in ipairs(ui.tabs or {}) do
     tab:Hide()
     tab:SetParent(nil)
@@ -1483,11 +1519,12 @@ local function UpdateSideTabs()
 
   local areaTabs = {}
   local areaCount = #A.List()
+  if areaCount > 0 then ui.plusHintAcknowledged = nil end
   for i, area in ipairs(A.List()) do
     local tab = NewTab(1 + i)
     tab._areaId = area.id
     tab.tooltipText = area.name or area.id or ""
-    local glyph = FirstHanChar(area.name)
+    local glyph = FirstChar(area.name)
     if glyph then
       tab.Icon:Hide()
       local label = tab:CreateFontString(nil, "OVERLAY")
@@ -1514,7 +1551,13 @@ local function UpdateSideTabs()
     tab:SetChecked(C.view == "area" and C.selectedAreaId == area.id)
   end
 
+  local lastTab = previous
   local plus = NewTab(2 + areaCount)
+  -- 同款模板的边框是固定 55×60 贴图，SetSize 只会改命中区；整体 SetScale 才会连同图标等比缩小。
+  plus:SetScale(40 / 55)
+  plus:ClearAllPoints()
+  plus:SetPoint("TOPLEFT", lastTab, "BOTTOMLEFT", 0, -3)
+  plus:SetChecked(false) -- 模板的 SelectedTexture 默认可见；＋不是标签页，始终取消选中。
   ui.plusTab = plus
   ui.areaTabs = areaTabs
   plus.Icon:SetAtlas("editmode-new-layout-plus")
@@ -1532,10 +1575,14 @@ local function UpdateSideTabs()
       OpenCreateDialog()
     end)
   end
+  if areaCount == 0 and C.frame:IsShown() and not ui.plusHintAcknowledged then
+    ShowPlusHint(plus)
+  end
 end
 
 Refresh = function()
   if not C.frame then return end
+  HideAreaSortHint()
   if ui.schemeDropdown and type(ui.schemeDropdown.GenerateMenu) == "function" then
     pcall(ui.schemeDropdown.GenerateMenu, ui.schemeDropdown)
   end
@@ -1549,7 +1596,7 @@ Refresh = function()
   ui.displayEmptySlot, ui.hiddenEmptySlot = nil, nil
   ui.dragMarker = nil
   ui.compactRow, ui.compactIcon, ui.compactName = nil, nil, nil
-  ui.areaTitle, ui.renameButton, ui.deleteButton = nil, nil, nil
+  ui.areaTitle, ui.areaTypeLabel, ui.renameButton, ui.deleteButton = nil, nil, nil, nil
   ClearDynamic(ui.fixedHead)
   ClearDynamic(ui.rightContent)
   if C.view == "pool" then BuildSkillPool() else BuildArea() end
@@ -1683,6 +1730,7 @@ local function BuildCreateOrRenameDialog()
       if not area then d.name, d.error = name, err; BuildModal(); return end
       MarkConfigChanged()
       CloseDialog()
+      if area.type == ns.AreaType.SKILL then ui.sortHintAreaId = area.id end
       C.view, C.selectedAreaId = "area", area.id
       Refresh()
     else
@@ -2490,6 +2538,8 @@ local function EnsureFrame()
     ClearDrag()
     CloseDialog()
     HideTooltip()
+    HidePlusHint()
+    HideAreaSortHint()
     StopConfigPreview()
     ShowConfigSavedNotice()
   end)
@@ -2593,6 +2643,8 @@ function C.Open()
   end
   C.view, C.selectedAreaId, C.dialog = "pool", nil, nil
   C.changed = false
+  ui.plusHintAcknowledged = nil
+  ui.sortHintAreaId = nil
   EnsureCdmWindowHooks()
   StartConfigPreview()
   f:Show()
