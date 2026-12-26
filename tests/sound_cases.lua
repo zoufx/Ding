@@ -69,8 +69,8 @@ local function modeTile(list, skillId, mode)
 end
 
 local function areaRow(id)
-  for _, row in ipairs(UI.areaRows or {}) do
-    if row._areaId == id then return row end
+  for _, tab in ipairs(UI.tabs or {}) do
+    if tab._areaId == id then return tab end
   end
 end
 
@@ -463,7 +463,7 @@ check("音效界面：选中即保存并只刷新出角标", SND.Get("strike", "
   and #SOUND_FILES_PLAYED == 0
   and configuredTile._soundBadge ~= nil
   and configuredTile._soundBadge.texture == SND.BADGE_TEXTURE
-  and configuredTile._soundBadge.size[1] == 13
+  and configuredTile._soundBadge.size[1] == 18 and configuredTile._soundBadge.size[2] == 18
   and configuredTile._soundBadge.point.relativeTo == configuredTile._icon)
 check("音效界面：未配置的技能图标仍无角标",
   assert(modeTile(UI.shownTiles, "evasion", "ready"))._soundBadge == nil)
@@ -563,7 +563,8 @@ SND.Set("strike", "ready", "01_ding")
 SND.Set("evasion", "ready", "02_sword_ring")
 C.Refresh()
 local row = assert(areaRow("area_1"))
-row._deleteButton:GetScript("OnClick")(row._deleteButton)
+assert(C.selectedAreaId == "area_1" and UI.deleteButton)
+UI.deleteButton:GetScript("OnClick")(UI.deleteButton)
 local deleteConfirm = UI.modalConfirm
 deleteConfirm:GetScript("OnClick")(deleteConfirm)
 advance(0.1)

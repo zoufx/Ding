@@ -337,7 +337,8 @@ local function ClickModalCancel()
   local button = UI.modalCancel
   if button then button:GetScript("OnClick")(button) end
 end
-UI.createButton:GetScript("OnClick")()
+assert(UI.plusTab and UI.plusTab._customOnMouseUp)
+UI.plusTab._customOnMouseUp(UI.plusTab, "LeftButton", true)
 check("名称输入：区域名框上限 5，不合规字符与超长静默过滤",
   C.dialog and C.dialog.kind == "create"
   and UI.modalNameBox.maxLetters == 5

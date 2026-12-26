@@ -13,15 +13,10 @@ local N = ns.Names
 
 local TYPE_LABEL = {}
 for _, def in ipairs(ns.AreaTypeDefs) do TYPE_LABEL[def.value] = def.label end
-local TYPE_DESCRIPTION = {
-  [ns.AreaType.SKILL] = "显示区从左到右就是优先级，靠前优先显示。数量、位置和样式在编辑模式中调整。",
-  [ns.AreaType.TRACK] = "只决定显示哪些自身或目标追踪的特殊光环；显示顺序由暴雪框架决定。位置和样式在编辑模式中调整。",
-  [ns.AreaType.TARGET] = "只决定显示哪些你施加给当前目标的减益；显示顺序由暴雪框架决定。位置和样式在编辑模式中调整。",
-}
-local TYPE_DRAG_HINT = {
-  [ns.AreaType.SKILL] = "拖动图标可在「显示／不显示」间移动；在显示区内拖动可调顺序。",
-  [ns.AreaType.TRACK] = "拖动图标可在「显示／不显示」间移动；显示顺序由暴雪框架决定。",
-  [ns.AreaType.TARGET] = "拖动图标可在「显示／不显示」间移动；显示顺序由暴雪框架决定。",
+local SHOW_SORT_HINT = {
+  [ns.AreaType.SKILL] = "显示区从左到右依次优先，拖动图标可以调整顺序。",
+  [ns.AreaType.TRACK] = "显示区顺序由暴雪原生框架决定，不能手动排序。",
+  [ns.AreaType.TARGET] = "显示区顺序由暴雪原生框架决定，不能手动排序。",
 }
 local MODE_LABEL = {}
 for _, def in ipairs(ns.ModeDefs) do MODE_LABEL[def.value] = def.label end
@@ -42,32 +37,56 @@ local function ShowConfigSavedNotice()
   end
 end
 
-local ICON_SIZE = 38
-local ICON_GAP = 8
-local ICON_COLS = 5
-local ICON_CELL_W = ICON_SIZE + ICON_GAP
-local ICON_CELL_H = 58
-local POOL_CELL_H = ICON_CELL_H
-local WINDOW_WIDTH, WINDOW_HEIGHT = 540, 640
+local ICON_SIZE = 42
+local ICON_GAP = 4
+local GRID_COLS = 8
+local GRID_COL_STEP = ICON_SIZE + ICON_GAP
+local GRID_W = GRID_COLS * ICON_SIZE + (GRID_COLS - 1) * ICON_GAP
+local ROW_PADDING = 8
+local GROUP_GAP = 18
+local HEADER_TO_GRID = 15
+local WINDOW_WIDTH, WINDOW_HEIGHT = 430, 609
 local WINDOW_LEFT, WINDOW_TOP = 16, -116
 local CDM_AVOID_OFFSET = 63 -- 原生设置窗右伸标签页 55 + 8 间隔
-local SIDEBAR_WIDTH = 204
-local CONTENT_WIDTH = 252
-local BODY_TOP = 58
-local FOOTER_BOTTOM = 4
-local FOOTER_HEIGHT = 22
-local NOTE_GAP = 4
-local NOTE_HEIGHT = 100
-local BODY_BOTTOM = FOOTER_BOTTOM + FOOTER_HEIGHT + NOTE_GAP + NOTE_HEIGHT + 6
-local BODY_HEIGHT = WINDOW_HEIGHT - BODY_TOP - BODY_BOTTOM
-local RIGHT_SCROLL_HEIGHT = BODY_HEIGHT - 16
-local POOL_HEADER_SPACE_HEIGHT = 77 -- 技能池顶部原说明高度（真机约 76.58）；文字删除后暂留空白，待 UI 改造重排。
-local LIST_ROW_HEIGHT = 26
-local LIST_ROW_STEP = 30
--- 重命名用 Blizzard 宠物改名按钮的原生铅笔 atlas；删除仍用 MenuVariants.CancelButtonTexture。
-local RENAME_ATLAS = "Pencil-Icon"
+local CONTENT_WIDTH = 402
+local PAGE_LEFT = 12
+local PAGE_TOP = 24
+local PAGE_HEIGHT = 556
+local INSET_TOP = 60
+local HEADER_TOP_PADDING = 12
+local SCROLL_TOP_IN_PAGE = INSET_TOP + HEADER_TOP_PADDING - PAGE_TOP -- 48
+local SCROLL_H = PAGE_HEIGHT - SCROLL_TOP_IN_PAGE -- 508
+local HOME_SECTION_TOP = 0
+local HOME_HEADER_H = 21
+local HEADER_SHORT_W = 368
+local SCROLLBAR_WIDTH = 8
+-- 标题条在窗口去掉右侧红框整列（滚动条 8 + 其右侧留白 16 = 24）后的 406 宽内居中：
+-- (430 - 24 - 368) / 2 = 19（窗口坐标），换算成内容 page 坐标再减 PAGE_LEFT(12) → 7。
+local HEADER_RIGHT_GUTTER_W = 24
+local HEADER_LEFT = (WINDOW_WIDTH - HEADER_RIGHT_GUTTER_W - HEADER_SHORT_W) / 2 - PAGE_LEFT
+-- 技能网格与标题条共用同一居中基准：窗口去掉右侧红框整列后的 406 宽，再减 PAGE_LEFT。
+local GRID_LEFT = (WINDOW_WIDTH - HEADER_RIGHT_GUTTER_W - GRID_W) / 2 - PAGE_LEFT
+local SKILL_LABEL_FONT = 14
+local HOME_LABEL_GAP = 4
+local AREA_LABEL_W = 46
+local COMPACT_ICON_SIZE = 28
+local COMPACT_ICON_GAP = 2
+local COMPACT_ROW_H = 28
+local COMPACT_ROW_CENTER_Y = 20.5
+local TAB_GLYPH_FONT_SIZE = 15
+local TAB_GLYPH_OFFSETS = {
+  ["次"] = { -2, 0 },
+  ["追"] = { -2, 0 },
+  ["目"] = { -3.5, 1.0 },
+  ["重"] = { -2, 0 },
+}
+local TAB_GLYPH_OFFSET_DEFAULT = { -2, 0 }
+local DELETE_ICON_SIZE = 20
+local RENAME_ICON_SIZE = 24
+local ACTION_ICON_GAP = 4
+local ACTION_ICON_RIGHT = 2
+local FONT = "Fonts\\ARKai_T.ttf"
 local DELETE_TEXTURE = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
-local DIVIDER_TEXTURE = "Interface\\Common\\UI-TooltipDivider-Transparent"
 local MODAL_WIDTH = 360
 local MODAL_BUTTON_WIDTH = 130
 local MODAL_BUTTON_HEIGHT = 22
@@ -75,8 +94,16 @@ local MODAL_BUTTON_HEIGHT = 22
 local COLOR = {
   gold = { 1.00, 0.82, 0.00 },
   text = { 0.96, 0.94, 0.88 },
+  white = { 1.00, 1.00, 1.00 },
   muted = { 0.70, 0.68, 0.63 },
   error = { 1.00, 0.35, 0.30 },
+}
+local MODE_COLOR = {
+  ready = { 0x94 / 255, 0xdb / 255, 0x9e / 255 },
+  cooldown = { 0x8f / 255, 0xc7 / 255, 0xf5 / 255 },
+  missing = { 0xf2 / 255, 0xc2 / 255, 0x73 / 255 },
+  selfbuff = { 0xc7 / 255, 0xa8 / 255, 0xf5 / 255 },
+  targetdebuff = { 0xf5 / 255, 0x94 / 255, 0x85 / 255 },
 }
 
 local GOLD_TEXT_PREFIX = string.format("|cff%02x%02x%02x",
@@ -163,49 +190,6 @@ local function BindNativeHover(frame, label, normalColor)
   end)
 end
 
-local function AddListRowVisuals(frame)
-  local background = frame:CreateTexture(nil, "BACKGROUND")
-  background:SetAllPoints(frame)
-  background:SetAtlas("Options_List_Hover", true)
-  background:Hide()
-  frame._rowBg = background
-end
-
-local function RefreshListRowVisual(frame, label)
-  local selected = frame._selected == true
-  local hovered = frame._rowHovered == true and not selected
-  if frame._rowBg then
-    if selected then
-      frame._rowBg:SetAtlas("Options_List_Active", true)
-      frame._rowBg:Show()
-    elseif hovered then
-      frame._rowBg:SetAtlas("Options_List_Hover", true)
-      frame._rowBg:Show()
-    else
-      frame._rowBg:Hide()
-    end
-  end
-  SetLabelColor(label, COLOR.text)
-  if frame._actionButton then frame._actionButton:SetShown(selected) end
-  if frame._deleteButton then frame._deleteButton:SetShown(selected) end
-end
-
-local function SetListRowSelected(frame, selected, label)
-  frame._selected = selected and true or false
-  RefreshListRowVisual(frame, label)
-end
-
-local function BindListRowHover(frame, label)
-  frame:SetScript("OnEnter", function(self)
-    self._rowHovered = true
-    RefreshListRowVisual(self, label)
-  end)
-  frame:SetScript("OnLeave", function(self)
-    self._rowHovered = nil
-    RefreshListRowVisual(self, label)
-  end)
-end
-
 local function NewLabel(parent, font, text, color, width)
   local label = parent:CreateFontString(nil, "OVERLAY", font or "GameFontNormal")
   if width then label:SetWidth(width) end
@@ -214,11 +198,23 @@ local function NewLabel(parent, font, text, color, width)
   return label
 end
 
+local function PlayUISound(key)
+  if type(PlaySound) == "function" and type(SOUNDKIT) == "table" then
+    local id = SOUNDKIT[key]
+    if id then pcall(PlaySound, id) end
+  end
+end
+
 local function NewButton(parent, text, width, height, onClick)
   local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
   button:SetSize(width, height)
   button:SetText(text)
-  if onClick then button:SetScript("OnClick", onClick) end
+  if onClick then
+    button:SetScript("OnClick", function(self, ...)
+      PlayUISound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+      return onClick(self, ...)
+    end)
+  end
   return button
 end
 
@@ -236,96 +232,187 @@ local function ClearDynamic(host)
   host._dynamic = {}
 end
 
-local function SetScrollOffset(scroll, offset)
-  local range = scroll:GetVerticalScrollRange() or 0
-  if offset < 0 then offset = 0 elseif offset > range then offset = range end
-  scroll:SetVerticalScroll(offset)
-  if scroll._dingUpdateScrollBar then scroll._dingUpdateScrollBar() end
+local function Utf8CharCount(s)
+  local i, count = 1, 0
+  while i <= #s do
+    local b = s:byte(i)
+    if b >= 0xF0 then i = i + 4
+    elseif b >= 0xE0 then i = i + 3
+    elseif b >= 0xC0 then i = i + 2
+    else i = i + 1 end
+    count = count + 1
+  end
+  return count
 end
 
-local function NewScroll(parent, width, height)
-  local scroll = CreateFrame("ScrollFrame", nil, parent)
-  scroll:SetSize(width, height)
-  local content = CreateFrame("Frame", nil, scroll)
-  content:SetSize(width, height)
-  scroll:SetScrollChild(content)
-  scroll:EnableMouseWheel(true)
-  scroll:SetScript("OnMouseWheel", function(self, delta)
-    SetScrollOffset(self, (self:GetVerticalScroll() or 0) - (delta or 0) * 48)
-  end)
-  scroll._dingContent = content
-  return scroll, content
+local function Utf8Prefix(s, n)
+  local i, count = 1, 0
+  while count < n and i <= #s do
+    local b = s:byte(i)
+    if b >= 0xF0 then i = i + 4
+    elseif b >= 0xE0 then i = i + 3
+    elseif b >= 0xC0 then i = i + 2
+    else i = i + 1 end
+    count = count + 1
+  end
+  return s:sub(1, i - 1)
 end
 
-local THIN_SCROLLBAR_WIDTH = 4
-local THIN_SCROLLBAR_HIT_WIDTH = 12
-local THIN_SCROLLBAR_MIN_THUMB = 24
+local function IsHanCodePoint(cp)
+  return (cp >= 0x4E00 and cp <= 0x9FFF)
+      or (cp >= 0x3400 and cp <= 0x4DBF)
+      or (cp >= 0xF900 and cp <= 0xFAFF)
+      or (cp >= 0x20000 and cp <= 0x2FA1F)
+end
 
-local function AttachThinScrollBar(scroll)
-  local bar = CreateFrame("Slider", nil, scroll)
-  bar:SetOrientation("VERTICAL")
-  bar:SetSize(THIN_SCROLLBAR_HIT_WIDTH, scroll:GetHeight())
-  bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", 0, 0)
-  bar:SetValueStep(0.01)
-  bar:SetObeyStepOnDrag(true)
-  if bar.SetFrameLevel then bar:SetFrameLevel((scroll:GetFrameLevel() or 1) + 5) end
-
-  local track = bar:CreateTexture(nil, "BACKGROUND")
-  track:SetColorTexture(1, 1, 1, 0.10)
-  track:SetWidth(THIN_SCROLLBAR_WIDTH)
-  track:SetPoint("TOP", bar, "TOP", 0, 0)
-  track:SetPoint("BOTTOM", bar, "BOTTOM", 0, 0)
-  bar._track = track
-
-  local thumb = bar:CreateTexture(nil, "ARTWORK")
-  thumb:SetColorTexture(0.82, 0.80, 0.74, 0.70)
-  thumb:SetSize(THIN_SCROLLBAR_WIDTH, THIN_SCROLLBAR_MIN_THUMB)
-  bar:SetThumbTexture(thumb)
-  bar._thumb = thumb
-
-  local syncing = false
-  local function Update()
-    if syncing then return end
-    local range = scroll:GetVerticalScrollRange() or 0
-    local viewport = scroll:GetHeight() or 0
-    local visible = range > 0 and viewport > 0
-    bar:SetShown(visible)
-    if not visible then
-      syncing = true
-      bar:SetMinMaxValues(0, 1)
-      bar:SetValue(0)
-      syncing = false
-      return
+local function FirstHanChar(s)
+  if type(s) ~= "string" then return nil end
+  local i = 1
+  while i <= #s do
+    local b = s:byte(i)
+    local len, cp
+    if b >= 0xF0 then len, cp = 4, b - 0xF0
+    elseif b >= 0xE0 then len, cp = 3, b - 0xE0
+    elseif b >= 0xC0 then len, cp = 2, b - 0xC0
+    else len, cp = 1, b end
+    for j = 1, len - 1 do
+      cp = cp * 64 + ((s:byte(i + j) or 0x80) - 0x80)
     end
-    local offset = scroll:GetVerticalScroll() or 0
-    if offset < 0 then offset = 0 elseif offset > range then offset = range end
-    local thumbHeight = viewport * viewport / (range + viewport)
-    if thumbHeight < THIN_SCROLLBAR_MIN_THUMB then thumbHeight = THIN_SCROLLBAR_MIN_THUMB end
-    if thumbHeight > viewport then thumbHeight = viewport end
-    syncing = true
-    thumb:SetHeight(thumbHeight)
-    bar:SetMinMaxValues(0, range)
-    -- 竖向 Slider 的值从顶端 0 向下增大，与 scroll offset 同向。
-    bar:SetValue(offset)
-    syncing = false
+    if IsHanCodePoint(cp) then return s:sub(i, i + len - 1) end
+    i = i + len
+  end
+  return nil
+end
+
+local function SplitLabelText(name)
+  if type(name) ~= "string" then return name end
+  if name:find("\n", 1, true) then return name end
+  local n = Utf8CharCount(name)
+  if n < 4 or n > 6 then return name end
+  local headLen = n == 6 and 3 or 2
+  local head = Utf8Prefix(name, headLen)
+  return head .. "\n" .. name:sub(#head + 1)
+end
+C.SplitLabelText = SplitLabelText
+
+local function NewConfigScrollPage(parent)
+  local page = CreateFrame("Frame", nil, parent)
+  page:SetSize(CONTENT_WIDTH, PAGE_HEIGHT)
+  page:SetPoint("TOPLEFT", parent, "TOPLEFT", PAGE_LEFT, -PAGE_TOP)
+  page:SetFrameLevel(parent:GetFrameLevel() + 3)
+
+  local fixedHead = CreateFrame("Frame", nil, page)
+  fixedHead:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+  fixedHead:SetSize(CONTENT_WIDTH, SCROLL_TOP_IN_PAGE)
+  fixedHead:SetFrameLevel(page:GetFrameLevel() + 3)
+
+  local scroll = CreateFrame("ScrollFrame", nil, page, "ScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -SCROLL_TOP_IN_PAGE)
+  scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+  scroll:SetSize(CONTENT_WIDTH, SCROLL_H)
+  scroll:EnableMouseWheel(true)
+  local bar = scroll.ScrollBar
+  if bar then
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", -SCROLLBAR_WIDTH, 0)
+    bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", -SCROLLBAR_WIDTH, 0)
+    bar:SetSize(SCROLLBAR_WIDTH, SCROLL_H)
+    bar:SetHideIfUnscrollable(false)
+    bar:SetHideTrackIfThumbExceedsTrack(true)
   end
 
-  bar:SetScript("OnValueChanged", function(_, value)
-    if syncing then return end
-    SetScrollOffset(scroll, value or 0)
-  end)
-  bar:EnableMouseWheel(true)
-  bar:SetScript("OnMouseWheel", function(_, delta)
-    local wheel = scroll:GetScript("OnMouseWheel")
-    if wheel then wheel(scroll, delta) end
-  end)
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+  content:SetSize(CONTENT_WIDTH, SCROLL_H)
+  scroll:SetScrollChild(content)
+  return page, fixedHead, scroll, content
+end
 
-  scroll:SetScript("OnScrollRangeChanged", function() Update() end)
-  scroll:SetScript("OnVerticalScroll", function() Update() end)
-  scroll._dingUpdateScrollBar = Update
-  bar.Update = Update
-  Update()
-  return bar
+local function GridHeight(rows, cellH)
+  return rows * cellH + math.max(rows - 1, 0) * ROW_PADDING
+end
+
+local function PlaceGridCells(grid, cells, cellH)
+  local rowStep = cellH + ROW_PADDING
+  for i, cell in ipairs(cells) do
+    local col = (i - 1) % GRID_COLS
+    local row = math.floor((i - 1) / GRID_COLS)
+    cell:SetSize(ICON_SIZE, cellH)
+    cell:SetPoint("TOPLEFT", grid, "TOPLEFT", col * GRID_COL_STEP, -row * rowStep)
+  end
+end
+
+local function ReflowRowCaptions(cells, row)
+  local items = {}
+  for col = 0, GRID_COLS - 1 do
+    local cell = cells[row * GRID_COLS + col + 1]
+    if cell then
+      local base = col * GRID_COL_STEP + ICON_SIZE / 2
+      items[#items + 1] = { cell = cell, w = cell._captionW, base = base, cx = base }
+    end
+  end
+  for _ = 1, 32 do
+    local moved = false
+    for i = 1, #items - 1 do
+      local a, b = items[i], items[i + 1]
+      local need = (a.w + b.w) / 2 + HOME_LABEL_GAP
+      local d = need - (b.cx - a.cx)
+      if d > 0.01 then
+        a.cx = a.cx - d / 2
+        b.cx = b.cx + d / 2
+        moved = true
+      end
+    end
+    if not moved then break end
+  end
+  local first, last = items[1], items[#items]
+  local clamp
+  if first and first.cx - first.w / 2 < 0 then
+    clamp = -(first.cx - first.w / 2)
+  elseif last and last.cx + last.w / 2 > CONTENT_WIDTH then
+    clamp = CONTENT_WIDTH - (last.cx + last.w / 2)
+  end
+  if clamp then
+    for i = 1, #items do items[i].cx = items[i].cx + clamp end
+  end
+  return items
+end
+
+local function NewCompactLabel(parent, text)
+  local label = parent:CreateFontString(nil, "OVERLAY")
+  label:SetFont(FONT, 17, "")
+  label:SetTextColor(COLOR.gold[1], COLOR.gold[2], COLOR.gold[3], 1)
+  label:SetShadowOffset(1, -1)
+  label:SetShadowColor(0, 0, 0, 1)
+  label:SetText(text)
+  return label
+end
+
+local CLASS_ICON_ATLAS_SUFFIX = {
+  WARRIOR = "Warrior", PALADIN = "Paladin", HUNTER = "Hunter", ROGUE = "Rogue",
+  PRIEST = "Priest", SHAMAN = "Shaman", MAGE = "Mage", WARLOCK = "Warlock",
+  MONK = "Monk", DRUID = "Druid", DEMONHUNTER = "DemonHunter",
+  DEATHKNIGHT = "DeathKnight", EVOKER = "Evoker",
+}
+
+local function SetClassIcon(texture, classToken, size, usePortraitIcon)
+  texture:SetSize(size, size)
+  local token = string.lower(tostring(classToken or ""))
+  if token ~= "" then
+    local suffix = CLASS_ICON_ATLAS_SUFFIX[string.upper(token)] or token
+    -- 紧凑行 28×28 使用原生玩家框体职业头像：30×30 素材自带细圆框、无角饰，
+    -- 小尺寸下轮廓比 128×128 的 classicon-atlas 清晰；首页标签仍用原 classicon。
+    local atlas = usePortraitIcon
+      and ("UI-HUD-UnitFrame-Player-Portrait-ClassIcon-" .. suffix)
+      or ("classicon-" .. token)
+    if texture.SetAtlas then
+      local ok = pcall(texture.SetAtlas, texture, atlas, false)
+      if ok then return end
+    end
+    texture:SetTexture("Interface\\Icons\\ClassIcon_" .. suffix)
+    return
+  end
+  texture:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
 end
 
 local FALLBACK_SKILL_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -562,21 +649,25 @@ function C.RefreshTalentGroupOrder()
   return changed
 end
 
-local function BuildSkillPool()
-  local body = ui.rightContent
-  local width = ui.contentWidth or 252
-  local headerSpace = Track(body, CreateFrame("Frame", nil, body))
-  headerSpace:SetSize(width, POOL_HEADER_SPACE_HEIGHT)
-  headerSpace:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -2)
-  ui.poolHeaderSpace = headerSpace
-  local dividerGap, dividerHeight = 5, 13
-  local divider = Track(body, body:CreateTexture(nil, "ARTWORK"))
-  divider:SetTexture(DIVIDER_TEXTURE)
-  divider:SetSize(width, dividerHeight)
-  divider:SetPoint("TOPLEFT", headerSpace, "BOTTOMLEFT", 0, -dividerGap)
-  ui.poolDivider = divider
+local function SetupHomeHeader()
+  local head = ui.fixedHead
+  local className, classToken = UnitClass("player")
+  local compactName = Track(head, NewCompactLabel(head, className or ""))
+  local compactTextW = compactName:GetStringWidth() or 0
+  local compactRow = Track(head, CreateFrame("Frame", nil, head))
+  compactRow:SetSize(COMPACT_ICON_SIZE + COMPACT_ICON_GAP + compactTextW, COMPACT_ROW_H)
+  compactRow:SetPoint("CENTER", head, "TOP", 0, -COMPACT_ROW_CENTER_Y)
+  local compactIcon = compactRow:CreateTexture(nil, "ARTWORK")
+  compactIcon:SetPoint("LEFT", compactRow, "LEFT", 0, 0)
+  SetClassIcon(compactIcon, classToken, COMPACT_ICON_SIZE, true)
+  compactName:SetPoint("LEFT", compactIcon, "RIGHT", COMPACT_ICON_GAP, -2)
+  ui.compactRow, ui.compactIcon, ui.compactName = compactRow, compactIcon, compactName
+  ui.compactTextW, ui.compactW = compactTextW, COMPACT_ICON_SIZE + COMPACT_ICON_GAP + compactTextW
+end
 
-  local cellW, cellH, cols = ICON_CELL_W, POOL_CELL_H, ICON_COLS
+local function BuildSkillPool()
+  SetupHomeHeader()
+  local body = ui.rightContent
   local groups = skillGroupOrder
   local fallbackToGeneral = groups == nil
   if fallbackToGeneral then
@@ -596,87 +687,90 @@ local function BuildSkillPool()
       return tostring(a.id) < tostring(b.id)
     end)
   end
-  -- 图标网格保持原来水平居中（左右各 15 留白）的排法。
-  local gridLeft = math.floor((width - ((cols - 1) * cellW + ICON_SIZE)) / 2)
-  local sectionTop = 2 + POOL_HEADER_SPACE_HEIGHT + dividerGap + dividerHeight + 8
-  local sectionHeaderHeight = 22
-  local nextTop = sectionTop
-  local lastBottom = sectionTop
-  local previousHeader, previousGrid, previousCollapsed
-  ui.poolHeaders, ui.poolGrids, ui.poolEmptySlots = {}, {}, {}
+
+  ui.poolHeaders, ui.poolGrids, ui.poolEmptySlots, ui.poolCells = {}, {}, {}, {}
   ui.poolGroupOrder = {}
+  local nextTop = HOME_SECTION_TOP
+  local lastBottom = nextTop
   for _, group in ipairs(groups) do
     local groupId = group.id
     ui.poolGroupOrder[#ui.poolGroupOrder + 1] = groupId
-    local skills = skillsByGroup[groupId]
+    local skills = skillsByGroup[groupId] or {}
     local collapsed = PoolGroupCollapsed(groupId)
-    local sectionHeader = Track(body, NewSectionHeader(body, group.label, width, collapsed,
+    local sectionHeader = Track(body, NewSectionHeader(body, group.label, collapsed,
       function() TogglePoolGroup(groupId) end))
-    if previousHeader == nil then
-      sectionHeader:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -sectionTop)
-    elseif previousCollapsed then
-      sectionHeader:SetPoint("TOPLEFT", previousHeader, "BOTTOMLEFT", 0, -16)
-    else
-      sectionHeader:SetPoint("TOPLEFT", previousGrid, "BOTTOMLEFT", -gridLeft, -18)
-    end
-    local rows = math.ceil(#skills / cols)
-    local gridHeight = math.max(44, rows * cellH)
+    sectionHeader:SetPoint("TOPLEFT", body, "TOPLEFT", HEADER_LEFT, -nextTop)
+    ui.poolHeaders[groupId] = sectionHeader
+    local rows = math.ceil(#skills / GRID_COLS)
     local grid = Track(body, CreateFrame("Frame", nil, body))
-    grid:SetPoint("TOPLEFT", sectionHeader, "BOTTOMLEFT", gridLeft, -15)
-    grid:SetSize(width - gridLeft, gridHeight)
+    local gridTop = nextTop + HOME_HEADER_H + HEADER_TO_GRID
+    grid:SetPoint("TOPLEFT", body, "TOPLEFT", GRID_LEFT, -gridTop)
+    grid:SetSize(GRID_W, ICON_SIZE)
     grid:SetShown(not collapsed)
-    ui.poolHeaders[groupId], ui.poolGrids[groupId] = sectionHeader, grid
+    ui.poolGrids[groupId] = grid
+    local gridH = ICON_SIZE
     if not collapsed then
       if #skills == 0 then
         ui.poolEmptySlots[groupId] = Track(grid, NewEmptyModeSlot(grid))
       else
+        local captionMax = 0
+        local groupCells = {}
         for i, skill in ipairs(skills) do
-          local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
           local cell = Track(grid, CreateFrame("Button", nil, grid))
-          cell:SetSize(cellW, cellH)
-          cell:SetPoint("TOPLEFT", grid, "TOPLEFT", col * cellW, -row * cellH)
           cell._dingTooltipSkill = skill
           local icon = cell:CreateTexture(nil, "ARTWORK")
           icon:SetSize(ICON_SIZE, ICON_SIZE)
-          icon:SetPoint("TOP", cell, "TOP", 0, -2)
+          icon:SetPoint("TOP", cell, "TOP", 0, 0)
           icon:SetTexture(SkillIcon(skill))
           icon:SetDesaturated(not IsSkillLearned(skill))
-          local caption = cell:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-          caption:SetPoint("TOP", icon, "BOTTOM", 0, -1)
-          caption:SetWidth(cellW)
+          local caption = cell:CreateFontString(nil, "OVERLAY")
+          caption:SetFont(FONT, SKILL_LABEL_FONT, "")
+          caption:SetPoint("TOP", icon, "BOTTOM", 0, 0)
+          caption:SetWidth(60)
           caption:SetJustifyH("CENTER")
-          caption:SetText(skill.name or skill.id or "")
-          caption:SetTextColor(COLOR.muted[1], COLOR.muted[2], COLOR.muted[3])
-          cell._caption = caption
+          -- 实测本客户端 WordWrap=false 会忽略显式 \n；这里用显式换行 + true，
+          -- 宽度保底为实测最宽行 + 2，保证唯一断点就是 SplitLabelText 插入的换行。
+          caption:SetWordWrap(true)
+          caption:SetText(SplitLabelText(skill.name or skill.id or ""))
+          caption:SetTextColor(COLOR.white[1], COLOR.white[2], COLOR.white[3])
+          local captionW = caption:GetStringWidth() or 0
+          if captionW + 2 > 60 then caption:SetWidth(math.ceil(captionW) + 2) end
+          local captionH = caption:GetStringHeight() or 0
+          if captionH > captionMax then captionMax = captionH end
+          cell._caption, cell._icon = caption, icon
+          cell._captionW, cell._skillId = captionW, skill.id
+          cell._index = i
           AddNativeHighlight(cell, icon)
-          BindNativeHover(cell, nil, COLOR.text)
-          cell._skillId = skill.id
+          BindNativeHover(cell, nil, COLOR.white)
+          groupCells[#groupCells + 1] = cell
           ui.poolCells[#ui.poolCells + 1] = cell
         end
+        local cellH = ICON_SIZE + captionMax
+        for row = 0, rows - 1 do
+          local items = ReflowRowCaptions(groupCells, row)
+          for _, item in ipairs(items) do
+            item.cell._caption:SetPoint("TOP", item.cell._icon, "BOTTOM", item.cx - item.base, 0)
+          end
+        end
+        PlaceGridCells(grid, groupCells, cellH)
+        gridH = GridHeight(rows, cellH)
       end
     end
+    grid:SetSize(GRID_W, gridH)
     if collapsed then
-      lastBottom = nextTop + sectionHeaderHeight
+      lastBottom = nextTop + HOME_HEADER_H
       nextTop = lastBottom + 16
     else
-      local gridTop = nextTop + sectionHeaderHeight + 15
-      lastBottom = gridTop + gridHeight
-      nextTop = lastBottom + 18
+      lastBottom = gridTop + gridH
+      nextTop = lastBottom + GROUP_GAP
     end
-    previousHeader, previousGrid, previousCollapsed = sectionHeader, grid, collapsed
   end
-  ui.rightContent:SetSize(width, math.max(RIGHT_SCROLL_HEIGHT, lastBottom + 16))
+  ui.poolContentBottom = lastBottom + 16
+  body:SetSize(CONTENT_WIDTH, math.max(SCROLL_H, ui.poolContentBottom))
 end
 
 local function SkillKey(skillId, mode)
   return tostring(skillId) .. "\0" .. tostring(mode)
-end
-
-local function PlayUISound(key)
-  if type(PlaySound) == "function" and type(SOUNDKIT) == "table" then
-    local id = SOUNDKIT[key]
-    if id then pcall(PlaySound, id) end
-  end
 end
 
 local function GetDragCursor()
@@ -946,9 +1040,9 @@ end
 
 local GOLD_COLOR_OBJECT = CreateColor(1, 0.82, 0, 1)
 
-NewSectionHeader = function(parent, text, width, collapsed, onToggle)
+NewSectionHeader = function(parent, text, collapsed, onToggle, tooltipText)
   local header = CreateFrame("Button", nil, parent, "ListHeaderThreeSliceTemplate")
-  header:SetSize(width, 22)
+  header:SetSize(HEADER_SHORT_W, HOME_HEADER_H)
   header:SetHeaderText(text)
   if GOLD_COLOR_OBJECT then
     header:SetTitleColor(false, GOLD_COLOR_OBJECT)
@@ -958,6 +1052,10 @@ NewSectionHeader = function(parent, text, width, collapsed, onToggle)
   header:SetClickHandler(function(_, button)
     if button == "LeftButton" then onToggle() end
   end)
+  if tooltipText then
+    header:SetScript("OnEnter", function(self) ShowHoverHint(self, tooltipText) end)
+    header:SetScript("OnLeave", HideTooltip)
+  end
   return header
 end
 
@@ -1053,33 +1151,38 @@ end
 
 local function NewModeTile(parent, area, skillId, mode, source, index)
   local tile = CreateFrame("Button", nil, parent)
-  tile:SetSize(ICON_CELL_W, ICON_CELL_H)
   tile:RegisterForDrag("LeftButton")
   local skill = ns.GetSkill(skillId)
   local usable = skill and A.CanMonitor(area.type, skill, mode) or false
   local learned = skill ~= nil and IsSkillLearned(skill)
   local icon = tile:CreateTexture(nil, "ARTWORK")
   icon:SetSize(ICON_SIZE, ICON_SIZE)
-  icon:SetPoint("TOP", tile, "TOP", 0, -2)
+  icon:SetPoint("TOP", tile, "TOP", 0, 0)
   icon:SetTexture(SkillIcon(skill))
   icon:SetDesaturated(not usable or not learned)
   local soundId = source == "shown" and usable and SND.Get(skillId, mode) or nil
   if soundId then
     local badge = tile:CreateTexture(nil, "OVERLAY")
     badge:SetTexture(SND.BADGE_TEXTURE)
-    badge:SetSize(13, 13)
+    badge:SetSize(18, 18)
     badge:SetPoint("TOPRIGHT", icon, "TOPRIGHT", 0, -1)
     tile._soundBadge = badge
   end
   tile._soundId = soundId
-  local caption = tile:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  caption:SetPoint("TOP", icon, "BOTTOM", 0, -1)
-  caption:SetWidth(ICON_CELL_W)
+  local caption = tile:CreateFontString(nil, "OVERLAY")
+  caption:SetFont(FONT, SKILL_LABEL_FONT, "")
+  caption:SetPoint("TOP", icon, "BOTTOM", 0, 0)
+  caption:SetWidth(AREA_LABEL_W)
   caption:SetJustifyH("CENTER")
-  if skill then caption:SetText(MODE_LABEL[mode] or tostring(mode))
-  else caption:SetText("失效") end
+  caption:SetWordWrap(true)
+  if skill then caption:SetText(SplitLabelText(MODE_LABEL[mode] or tostring(mode)))
+  else caption:SetText(SplitLabelText("失效")) end
+  local textW = caption:GetStringWidth() or 0
+  if textW + 2 > AREA_LABEL_W then caption:SetWidth(math.ceil(textW) + 2) end
+  tile._captionW = textW
   if usable then
-    caption:SetTextColor(COLOR.muted[1], COLOR.muted[2], COLOR.muted[3])
+    local color = MODE_COLOR[mode] or COLOR.muted
+    caption:SetTextColor(color[1], color[2], color[3])
   else
     caption:SetTextColor(COLOR.error[1], COLOR.error[2], COLOR.error[3])
   end
@@ -1116,7 +1219,7 @@ end
 NewEmptyModeSlot = function(parent)
   local slot = CreateFrame("Frame", nil, parent)
   slot:SetSize(ICON_SIZE, ICON_SIZE)
-  slot:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -2)
+  slot:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
   slot:EnableMouse(true)
   local icon = slot:CreateTexture(nil, "ARTWORK")
   icon:SetAllPoints(slot)
@@ -1166,167 +1269,268 @@ local function NewDragMarker(parent)
   return marker
 end
 
+local function BuildAreaHeader(area)
+  local head = ui.fixedHead
+  local title = Track(head, NewCompactLabel(head, area.name or area.id or ""))
+  title:SetPoint("CENTER", head, "TOP", 0, -COMPACT_ROW_CENTER_Y)
+  ui.areaTitle = title
+
+  local renameButton = Track(head, CreateFrame("Button", nil, head))
+  renameButton:SetSize(RENAME_ICON_SIZE, RENAME_ICON_SIZE)
+  renameButton:SetPoint("CENTER", head, "TOPRIGHT",
+    -(RENAME_ICON_SIZE / 2 + ACTION_ICON_RIGHT), -COMPACT_ROW_CENTER_Y)
+  local renameTexture = renameButton:CreateTexture(nil, "ARTWORK")
+  renameTexture:SetAllPoints(renameButton)
+  renameTexture:SetAtlas("Pencil-Icon", false)
+  renameButton._icon = renameTexture
+  renameButton:SetScript("OnEnter", function(self) ShowHoverHint(self, "重命名区域") end)
+  renameButton:SetScript("OnLeave", HideTooltip)
+  renameButton:SetScript("OnClick", function()
+    HideTooltip()
+    PlayUISound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+    OpenRenameDialog(area.id)
+  end)
+  ui.renameButton = renameButton
+
+  local deleteButton = Track(head, CreateFrame("Button", nil, head))
+  deleteButton:SetSize(DELETE_ICON_SIZE, DELETE_ICON_SIZE)
+  deleteButton:SetPoint("RIGHT", renameButton, "LEFT", -ACTION_ICON_GAP, 0)
+  local deleteTexture = deleteButton:CreateTexture(nil, "ARTWORK")
+  deleteTexture:SetAllPoints(deleteButton)
+  deleteTexture:SetTexture(DELETE_TEXTURE)
+  deleteButton._icon = deleteTexture
+  deleteButton:SetScript("OnEnter", function(self) ShowHoverHint(self, "删除区域") end)
+  deleteButton:SetScript("OnLeave", HideTooltip)
+  deleteButton:SetScript("OnClick", function()
+    HideTooltip()
+    PlayUISound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+    OpenDeleteDialog(area.id)
+  end)
+  ui.deleteButton = deleteButton
+end
+
+local function OrderedSkillsForHidden()
+  local groups = skillGroupOrder
+  local fallback = groups == nil
+  if fallback then groups = { { id = GENERAL_GROUP_ID, label = GENERAL_GROUP_LABEL } } end
+  local rank = {}
+  for i, group in ipairs(groups) do rank[group.id] = i end
+  local list = A.Skills()
+  table.sort(list, function(a, b)
+    local ra = rank[fallback and GENERAL_GROUP_ID or a.group] or 99
+    local rb = rank[fallback and GENERAL_GROUP_ID or b.group] or 99
+    if ra ~= rb then return ra < rb end
+    if a.order ~= b.order then return (a.order or math.huge) < (b.order or math.huge) end
+    return tostring(a.id) < tostring(b.id)
+  end)
+  return list
+end
+
 local function BuildArea()
   local area = CurrentArea()
   if not area then
     C.view = "pool"
+    C.selectedAreaId = nil
+    ClearDynamic(ui.fixedHead)
     BuildSkillPool()
     return
   end
+  BuildAreaHeader(area)
   local body = ui.rightContent
-  local width = ui.contentWidth or 252
 
   local list = area.skills or {}
   local present = {}
   for _, assoc in ipairs(list) do present[SkillKey(assoc.skill, assoc.mode)] = true end
-  local hiddenOptions = {}
+  local allowed = {}
   for _, option in ipairs(A.EligibleOptions(area.type)) do
-    if not present[SkillKey(option.skill.id, option.mode)] then
-      hiddenOptions[#hiddenOptions + 1] = option
+    allowed[SkillKey(option.skill.id, option.mode)] = option
+  end
+  local hiddenOptions = {}
+  for _, skill in ipairs(OrderedSkillsForHidden()) do
+    for _, modeDef in ipairs(ns.ModeDefs) do
+      local key = SkillKey(skill.id, modeDef.value)
+      if allowed[key] and not present[key] then
+        hiddenOptions[#hiddenOptions + 1] = { skill = allowed[key].skill.id, mode = allowed[key].mode }
+      end
     end
   end
   -- 已配置的条目全部显示（包括未学会的，灰显保留，学会后恢复显示）。
   local shownEntries = {}
   for i, assoc in ipairs(list) do
-    shownEntries[#shownEntries + 1] = { assoc = assoc, index = i }
+    shownEntries[#shownEntries + 1] = { skill = assoc.skill, mode = assoc.mode, index = i }
   end
 
-  local showCollapsed = AreaSectionCollapsed(area.id, "show")
-  local hiddenCollapsed = AreaSectionCollapsed(area.id, "hidden")
-  local showHeader = Track(body, NewSectionHeader(body, "显示", width, showCollapsed,
-    function() ToggleAreaSection(area.id, "show") end))
-  showHeader:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -2)
-  local shownRows = math.ceil(#shownEntries / ICON_COLS)
-  local showHeight = math.max(44, shownRows * ICON_CELL_H)
-  local showGrid = Track(body, CreateFrame("Frame", nil, body))
-  showGrid:SetPoint("TOPLEFT", showHeader, "BOTTOMLEFT", 13, -15)
-  showGrid:SetSize(width - 13, showHeight)
-  showGrid:SetShown(not showCollapsed)
-  ui.displayHeader, ui.displayGrid, ui.shownTiles = showHeader, showGrid, {}
-  if not showCollapsed then
-    if #shownEntries == 0 then
-      ui.displayEmptySlot = Track(showGrid, NewEmptyModeSlot(showGrid))
+  ui.shownTiles, ui.hiddenTiles = {}, {}
+  ui.dragMarker = nil
+  local nextTop = HOME_SECTION_TOP
+  local lastBottom = nextTop
+  local function FillSection(key, label, entries, source)
+    local collapsed = AreaSectionCollapsed(area.id, key)
+    local tip = key == "show" and SHOW_SORT_HINT[area.type] or nil
+    local header = Track(body, NewSectionHeader(body, label, collapsed,
+      function() ToggleAreaSection(area.id, key) end, tip))
+    header:SetPoint("TOPLEFT", body, "TOPLEFT", HEADER_LEFT, -nextTop)
+    local gridTop = nextTop + HOME_HEADER_H + HEADER_TO_GRID
+    local grid = Track(body, CreateFrame("Frame", nil, body))
+    grid:SetPoint("TOPLEFT", body, "TOPLEFT", GRID_LEFT, -gridTop)
+    grid:SetShown(not collapsed)
+    local tiles = {}
+    local emptySlot
+    local gridH = ICON_SIZE
+    if #entries > 0 then
+      local rows = math.ceil(#entries / GRID_COLS)
+      if collapsed then
+        gridH = GridHeight(rows, ICON_SIZE + 15)
+      else
+        local captionMax = 0
+        for i, entry in ipairs(entries) do
+          local tile = NewModeTile(grid, area, entry.skill, entry.mode, source, entry.index)
+          tiles[i] = tile
+          local h = tile._caption:GetStringHeight() or 0
+          if h > captionMax then captionMax = h end
+        end
+        local cellH = ICON_SIZE + captionMax
+        for row = 0, rows - 1 do
+          local items = ReflowRowCaptions(tiles, row)
+          for _, item in ipairs(items) do
+            item.cell._caption:SetPoint("TOP", item.cell, "TOP", item.cx - item.base, -ICON_SIZE)
+          end
+        end
+        PlaceGridCells(grid, tiles, cellH)
+        gridH = GridHeight(rows, cellH)
+      end
+    elseif not collapsed then
+      emptySlot = Track(grid, NewEmptyModeSlot(grid))
     end
-    for n, entry in ipairs(shownEntries) do
-      local assoc = entry.assoc
-      local col, row = (n - 1) % ICON_COLS, math.floor((n - 1) / ICON_COLS)
-      local tile = NewModeTile(showGrid, area, assoc.skill, assoc.mode, "shown", entry.index)
-      tile:SetPoint("TOPLEFT", showGrid, "TOPLEFT", col * ICON_CELL_W, -row * ICON_CELL_H)
-      ui.shownTiles[#ui.shownTiles + 1] = tile
+    grid:SetSize(GRID_W, gridH)
+    if collapsed then
+      lastBottom = nextTop + HOME_HEADER_H
+      nextTop = lastBottom + 16
+    else
+      lastBottom = gridTop + gridH
+      nextTop = lastBottom + GROUP_GAP
     end
+    return header, grid, tiles, emptySlot
   end
 
-  local hiddenHeader = Track(body, NewSectionHeader(body, "不显示", width, hiddenCollapsed,
-    function() ToggleAreaSection(area.id, "hidden") end))
-  if showCollapsed then
-    hiddenHeader:SetPoint("TOPLEFT", showHeader, "BOTTOMLEFT", 0, -16)
-  else
-    hiddenHeader:SetPoint("TOPLEFT", showGrid, "BOTTOMLEFT", -13, -18)
-  end
-  local hiddenRows = math.ceil(#hiddenOptions / ICON_COLS)
-  local hiddenHeight = math.max(44, hiddenRows * ICON_CELL_H)
-  local hiddenGrid = Track(body, CreateFrame("Frame", nil, body))
-  hiddenGrid:SetPoint("TOPLEFT", hiddenHeader, "BOTTOMLEFT", 13, -15)
-  hiddenGrid:SetSize(width - 13, hiddenHeight)
-  hiddenGrid:SetShown(not hiddenCollapsed)
-  ui.hiddenHeader, ui.hiddenGrid, ui.hiddenTiles = hiddenHeader, hiddenGrid, {}
-  if not hiddenCollapsed then
-    if #hiddenOptions == 0 then
-      ui.hiddenEmptySlot = Track(hiddenGrid, NewEmptyModeSlot(hiddenGrid))
-    end
-    for i, option in ipairs(hiddenOptions) do
-      local col, row = (i - 1) % ICON_COLS, math.floor((i - 1) / ICON_COLS)
-      local tile = NewModeTile(hiddenGrid, area, option.skill.id, option.mode, "hidden", nil)
-      tile:SetPoint("TOPLEFT", hiddenGrid, "TOPLEFT", col * ICON_CELL_W, -row * ICON_CELL_H)
-      ui.hiddenTiles[#ui.hiddenTiles + 1] = tile
-    end
-  end
+  local showHeader, showGrid, shownTiles, displayEmpty = FillSection("show", "显示", shownEntries, "shown")
+  ui.displayHeader, ui.displayGrid, ui.shownTiles, ui.displayEmptySlot = showHeader, showGrid, shownTiles, displayEmpty
+  local hiddenHeader, hiddenGrid, hiddenTiles, hiddenEmpty = FillSection("hidden", "不显示", hiddenOptions, "hidden")
+  ui.hiddenHeader, ui.hiddenGrid, ui.hiddenTiles, ui.hiddenEmptySlot = hiddenHeader, hiddenGrid, hiddenTiles, hiddenEmpty
 
   local marker = Track(body, NewDragMarker(body))
   if marker.SetFrameLevel then marker:SetFrameLevel((body:GetFrameLevel() or 1) + 5) end
   ui.dragMarker = marker
 
-  local afterShow = showCollapsed and 16 or (15 + showHeight + 18)
-  local hiddenPart = hiddenCollapsed and 0 or (15 + hiddenHeight)
-  local contentHeight = 2 + 22 + afterShow + 22 + hiddenPart + 16
-  local description = Track(body, NewLabel(body, "GameFontHighlightSmall",
-    (TYPE_DESCRIPTION[area.type] or "") .. "\n" .. (TYPE_DRAG_HINT[area.type] or ""), COLOR.muted, width))
-  local descriptionTop = contentHeight - 4
-  description:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -descriptionTop)
-  description:SetJustifyH("LEFT")
-  description:SetWordWrap(true)
-  ui.areaDescription = description
-  local descriptionHeight = description:GetStringHeight()
-  ui.rightContent:SetSize(width, descriptionTop + descriptionHeight + 16)
-end
-
-local function BuildAreaRows()
-  local scroll, content = ui.areaScroll, ui.areaListContent
-  ClearDynamic(content)
-  ui.areaRows = {}
-  local list = A.List()
-  for i, area in ipairs(list) do
-    local row = Track(content, CreateFrame("Button", nil, content))
-    row:SetSize(180, LIST_ROW_HEIGHT)
-    row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(i - 1) * LIST_ROW_STEP)
-    local selected = C.view == "area" and C.selectedAreaId == area.id
-    local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    label:SetPoint("LEFT", row, "LEFT", 12, 0)
-    label:SetWidth(140)
-    label:SetJustifyH("LEFT")
-    label:SetText(area.name or area.id)
-    local gearButton = CreateFrame("Button", nil, row)
-    gearButton:SetSize(16, 16)
-    gearButton:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-    gearButton:EnableMouse(true)
-    local gearTexture = gearButton:CreateTexture(nil, "ARTWORK")
-    gearTexture:SetAllPoints(gearButton)
-    gearTexture:SetAtlas(RENAME_ATLAS, false)
-    gearButton:SetScript("OnEnter", function(self) ShowHoverHint(self, "重命名区域") end)
-    gearButton:SetScript("OnLeave", HideTooltip)
-    gearButton:SetScript("OnClick", function()
-      HideTooltip()
-      OpenRenameDialog(area.id)
-    end)
-    gearButton:Hide()
-    local deleteButton = CreateFrame("Button", nil, row)
-    deleteButton:SetSize(16, 16)
-    deleteButton:SetPoint("RIGHT", gearButton, "LEFT", -3, 0)
-    deleteButton:EnableMouse(true)
-    local deleteTexture = deleteButton:CreateTexture(nil, "ARTWORK")
-    deleteTexture:SetAllPoints(deleteButton)
-    deleteTexture:SetTexture(DELETE_TEXTURE)
-    deleteButton:SetScript("OnEnter", function(self) ShowHoverHint(self, "删除区域") end)
-    deleteButton:SetScript("OnLeave", HideTooltip)
-    deleteButton:SetScript("OnClick", function()
-      HideTooltip()
-      OpenDeleteDialog(area.id)
-    end)
-    deleteButton:Hide()
-    row._actionButton = gearButton
-    row._deleteButton = deleteButton
-    AddListRowVisuals(row)
-    SetListRowSelected(row, selected, label)
-    row._areaId = area.id
-    row._name = label
-    row:SetScript("OnClick", function()
-      SelectView("area", area.id)
-    end)
-    BindListRowHover(row, label)
-    ui.areaRows[#ui.areaRows + 1] = row
-  end
-  content:SetSize(180, math.max(1, #list * LIST_ROW_STEP + 4))
-end
-
-local function RefreshHomeSelected()
-  if not ui.homeButton then return end
-  SetListRowSelected(ui.homeButton, C.view == "pool", ui.homeText)
+  ui.areaContentBottom = lastBottom + 16
+  body:SetSize(CONTENT_WIDTH, math.max(SCROLL_H, ui.areaContentBottom))
 end
 
 -- 选中区域联动运行时只读高亮；选技能池/无选中/窗口关闭/进入编辑模式时清掉。
 local function SyncConfigHighlight(areaId)
   if type(ns.SetConfigHighlightArea) == "function" then
     ns.SetConfigHighlightArea(areaId)
+  end
+end
+
+local function ClearTabs()
+  for _, tab in ipairs(ui.tabs or {}) do
+    tab:Hide()
+    tab:SetParent(nil)
+  end
+  ui.tabs = {}
+  C.tabGlyphTexts = {}
+end
+
+local function BindSideTab(tab, handler)
+  if type(tab.SetCustomOnMouseUpHandler) == "function" then
+    tab:SetCustomOnMouseUpHandler(function(self, button, upInside)
+      if button == "LeftButton" and upInside ~= false then handler(self) end
+    end)
+  else
+    tab:SetScript("OnMouseUp", function(self, button)
+      if button == "LeftButton" and not tab._dingDisabled then handler(self) end
+    end)
+  end
+end
+
+local function UpdateSideTabs()
+  ClearTabs()
+  local tabs = ui.tabs
+  local previous
+  local className, classToken = UnitClass("player")
+  local frame = C.frame
+
+  local function NewTab(index)
+    local tab = CreateFrame("Frame", nil, frame, "LargeSideTabButtonTemplate")
+    tab:SetSize(55, 55)
+    if previous then
+      tab:SetPoint("TOP", previous, "BOTTOM", 0, -3)
+    else
+      tab:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, -28)
+    end
+    previous = tab
+    tabs[index] = tab
+    return tab
+  end
+
+  local home = NewTab(1)
+  SetClassIcon(home.Icon, classToken, 32)
+  home.tooltipText = "首页"
+  BindSideTab(home, function() SelectView("pool") end)
+  home:SetChecked(C.view == "pool")
+  ui.homeTab = home
+
+  local areaTabs = {}
+  local areaCount = #A.List()
+  for i, area in ipairs(A.List()) do
+    local tab = NewTab(1 + i)
+    tab._areaId = area.id
+    tab.tooltipText = area.name or area.id or ""
+    local glyph = FirstHanChar(area.name)
+    if glyph then
+      tab.Icon:Hide()
+      local label = tab:CreateFontString(nil, "OVERLAY")
+      label:SetFont(FONT, TAB_GLYPH_FONT_SIZE, "")
+      label:SetTextColor(COLOR.gold[1], COLOR.gold[2], COLOR.gold[3], 1)
+      label:SetShadowOffset(1, -1)
+      label:SetShadowColor(0, 0, 0, 1)
+      label:SetJustifyH("CENTER")
+      label:SetJustifyV("MIDDLE")
+      local offset = TAB_GLYPH_OFFSETS[glyph] or TAB_GLYPH_OFFSET_DEFAULT
+      label:SetPoint("CENTER", tab, "CENTER", offset[1], offset[2])
+      label:SetText(glyph)
+      tab._glyph = label
+      C.tabGlyphTexts[#C.tabGlyphTexts + 1] = glyph
+    else
+      local fallback = ({ skill = "icon_cooldownmanager", track = "icon_trackedbuffs", target = "icon_buffreorder" })[area.type]
+      tab.Icon:SetAtlas(fallback or "icon_cooldownmanager")
+      tab.Icon:SetSize(32, 32)
+    end
+    areaTabs[#areaTabs + 1] = tab
+    BindSideTab(tab, function()
+      if A.Find(area.id) then SelectView("area", area.id) end
+    end)
+    tab:SetChecked(C.view == "area" and C.selectedAreaId == area.id)
+  end
+
+  local plus = NewTab(2 + areaCount)
+  ui.plusTab = plus
+  ui.areaTabs = areaTabs
+  plus.Icon:SetAtlas("editmode-new-layout-plus")
+  plus.Icon:SetSize(18, 18)
+  local atLimit = areaCount >= A.MAX_AREAS
+  plus.tooltipText = atLimit and "最多 8 个区域。" or "新建区域"
+  if atLimit then
+    plus._dingDisabled = true
+    if plus.SetMouseClickEnabled then plus:SetMouseClickEnabled(false) end
+    plus.Icon:SetAlpha(0.5)
+    plus.Icon:SetDesaturated(true)
+  else
+    BindSideTab(plus, function()
+      HideTooltip()
+      OpenCreateDialog()
+    end)
   end
 end
 
@@ -1339,20 +1543,23 @@ Refresh = function()
     C.view = "pool"
     C.selectedAreaId = nil
   end
-  RefreshHomeSelected()
-  BuildAreaRows()
   ui.poolCells = {}
   ui.displayHeader, ui.displayGrid, ui.shownTiles = nil, nil, {}
   ui.hiddenHeader, ui.hiddenGrid, ui.hiddenTiles = nil, nil, {}
   ui.displayEmptySlot, ui.hiddenEmptySlot = nil, nil
   ui.dragMarker = nil
+  ui.compactRow, ui.compactIcon, ui.compactName = nil, nil, nil
+  ui.areaTitle, ui.renameButton, ui.deleteButton = nil, nil, nil
+  ClearDynamic(ui.fixedHead)
   ClearDynamic(ui.rightContent)
   if C.view == "pool" then BuildSkillPool() else BuildArea() end
-  if ui.areaScroll and ui.areaScroll.SetVerticalScroll then ui.areaScroll:SetVerticalScroll(0) end
-  if ui.rightScroll and ui.rightScroll.SetVerticalScroll then ui.rightScroll:SetVerticalScroll(0) end
-  if ui.rightScroll and ui.rightScroll.UpdateScrollChildRect then pcall(ui.rightScroll.UpdateScrollChildRect, ui.rightScroll) end
-  if ui.areaScroll and ui.areaScroll.UpdateScrollChildRect then pcall(ui.areaScroll.UpdateScrollChildRect, ui.areaScroll) end
-  if ui.rightScrollBar and ui.rightScrollBar.Update then ui.rightScrollBar:Update() end
+  UpdateSideTabs()
+  if ui.rightScroll then
+    if ui.rightScroll.SetVerticalScroll then ui.rightScroll:SetVerticalScroll(0) end
+    if ui.rightScroll.UpdateScrollChildRect then pcall(ui.rightScroll.UpdateScrollChildRect, ui.rightScroll) end
+    local bar = ui.rightScroll.ScrollBar
+    if bar and bar.Update then bar:Update() end
+  end
   local highlightAreaId = nil
   if C.frame:IsShown() and C.view == "area" then highlightAreaId = C.selectedAreaId end
   SyncConfigHighlight(highlightAreaId)
@@ -2275,7 +2482,11 @@ local function EnsureFrame()
   close:SetScript("OnClick", function() C.Close() end)
   ui.closeButton = close
 
+  f:SetScript("OnShow", function()
+    PlayUISound("UI_CLASS_TALENT_OPEN_WINDOW")
+  end)
   f:SetScript("OnHide", function()
+    PlayUISound("UI_CLASS_TALENT_CLOSE_WINDOW")
     ClearDrag()
     CloseDialog()
     HideTooltip()
@@ -2292,75 +2503,25 @@ local function EnsureFrame()
   drag:SetScript("OnDragStart", function() f:StartMoving() end)
   drag:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
 
-  local sidebar = CreateFrame("Frame", nil, f)
-  local bodyHeight = BODY_HEIGHT
-  sidebar:SetSize(SIDEBAR_WIDTH, bodyHeight)
-  sidebar:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -BODY_TOP)
-  ui.sidebar = sidebar
-
-  -- 与 Settings 分类列表一致：普通可点击行 + Options_List_Hover / Options_List_Active 原生图集。
-  local home = CreateFrame("Button", nil, sidebar)
-  home:SetSize(180, LIST_ROW_HEIGHT)
-  home:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 12, -12)
-  home:EnableMouse(true)
-  AddListRowVisuals(home)
-  local homeText = home:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  homeText:SetPoint("LEFT", home, "LEFT", 12, 0)
-  homeText:SetText("技能池")
-  home:SetScript("OnClick", function() SelectView("pool") end)
-  BindListRowHover(home, homeText)
-  ui.homeButton, ui.homeText = home, homeText
-
-  local section = NewLabel(sidebar, "GameFontNormalSmall", "区域", COLOR.gold)
-  section:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 14, -48)
-  local create = CreateFrame("Button", nil, sidebar)
-  create:SetSize(16, 16)
-  create:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -10, -48)
-  create:EnableMouse(true)
-  local plusTexture = create:CreateTexture(nil, "ARTWORK")
-  plusTexture:SetAllPoints(create)
-  plusTexture:SetAtlas("editmode-new-layout-plus", true)
-  create:SetScript("OnClick", function()
-    HideTooltip()
-    OpenCreateDialog()
-  end)
-  create:SetScript("OnEnter", function(self) ShowHoverHint(self, "新建区域") end)
-  create:SetScript("OnLeave", HideTooltip)
-  ui.createButton = create
-
-  ui.areaScroll, ui.areaListContent = NewScroll(sidebar, 180, bodyHeight - 84)
-  ui.areaScroll:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 10, -74)
-
-  local right = CreateFrame("Frame", nil, f)
-  right:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + SIDEBAR_WIDTH + 16, -BODY_TOP)
-  right:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, BODY_BOTTOM)
-  ui.rightHost = right
   ui.contentWidth = CONTENT_WIDTH
+  ui.page, ui.fixedHead, ui.rightScroll, ui.rightContent = NewConfigScrollPage(f)
+  ui.rightScrollBar = ui.rightScroll and ui.rightScroll.ScrollBar or nil
 
-  -- 原生内嵌边框：作为右栏的轻量底板，置于滚动内容之下，不自绘色块。
-  local inset = CreateFrame("Frame", nil, right, "InsetFrameTemplate")
-  inset:SetAllPoints(right)
-  local hostLevel = right:GetFrameLevel() or 1
-  inset:SetFrameLevel(hostLevel)
-  if inset.NineSlice and inset.NineSlice.SetFrameLevel then inset.NineSlice:SetFrameLevel(hostLevel) end
-  ui.rightInset = inset
-
-  ui.rightScroll, ui.rightContent = NewScroll(right, CONTENT_WIDTH + 20, RIGHT_SCROLL_HEIGHT)
-  ui.rightScroll:SetPoint("TOPLEFT", right, "TOPLEFT", 10, -8)
-  ui.rightScroll:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", -8, 8)
-  ui.rightScrollBar = AttachThinScrollBar(ui.rightScroll)
-
-  -- 透明 footer 区域：视觉底部使用原生 NineSlice，不自绘底板或分隔线。
+  -- 透明 footer 区域：方案下拉与编辑模式按钮的位置与原生 CDM 保持一致。
   local footer = CreateFrame("Frame", nil, f)
-  footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, FOOTER_BOTTOM)
-  footer:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, FOOTER_BOTTOM)
-  footer:SetHeight(FOOTER_HEIGHT)
+  footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 4)
+  footer:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 4)
+  footer:SetHeight(22)
   footer:EnableMouse(true)
   ui.footer = footer
 
-  local enter = NewButton(footer, "编辑模式", 112, FOOTER_HEIGHT, function() C.EnterEditMode() end)
+  local enter = NewButton(footer, "编辑模式", 112, 22, function() C.EnterEditMode() end)
   -- 与原生 CooldownViewerSettings.UndoButton 同位置：BOTTOMRIGHT 主窗，x=-3、y=4。
-  enter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, FOOTER_BOTTOM)
+  enter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 4)
+  enter:SetScript("OnEnter", function(self)
+    ShowHoverHint(self, "在编辑模式中调整区域位置、图标样式和显隐")
+  end)
+  enter:SetScript("OnLeave", HideTooltip)
   ui.enterEditModeButton = enter
 
   local schemeDropdown = CreateFrame("DropdownButton", nil, footer, "WowStyle1DropdownTemplate")
@@ -2372,18 +2533,6 @@ local function EnsureFrame()
   end
   schemeDropdown:SetupMenu(BuildSchemeMenu)
   ui.schemeDropdown = schemeDropdown
-
-  -- footer 正上方的通栏空白占位：说明文字已删，区域与分隔线先保留，待 UI 改造重排。
-  local notes = CreateFrame("Frame", nil, f)
-  notes:SetPoint("BOTTOMLEFT", footer, "TOPLEFT", 0, NOTE_GAP)
-  notes:SetSize(WINDOW_WIDTH - 32, NOTE_HEIGHT)
-  ui.notes = notes
-  local noteDivider = notes:CreateTexture(nil, "ARTWORK")
-  noteDivider:SetTexture(DIVIDER_TEXTURE)
-  noteDivider:SetSize(WINDOW_WIDTH - 32, 8)
-  noteDivider:SetPoint("TOPLEFT", notes, "TOPLEFT", 0, 6)
-  noteDivider:SetAlpha(0.6)
-  ui.notesDivider = noteDivider
 
   -- 仅拖动期间显示并接收 OnUpdate / GLOBAL_MOUSE_UP；结束时由 ClearDrag 立即卸载。
   local dragMonitor = CreateFrame("Frame", nil, f)

@@ -6,6 +6,7 @@ local addonName, ns = ...
 ns.Areas = ns.Areas or {}
 local A = ns.Areas
 local N = ns.Names
+A.MAX_AREAS = 8
 
 local function FindIndex(id)
   for i, area in ipairs(ns.GetCharacterDB().areas) do
@@ -115,6 +116,7 @@ end
 
 function A.Create(name, areaType)
   if A.IsEditing() then return nil, "请先退出编辑模式。" end
+  if #A.List() >= A.MAX_AREAS then return nil, "最多 8 个区域。" end
   local validName, nameErr = N.ValidateAreaName(name)
   if not validName then return nil, nameErr end
   name = validName

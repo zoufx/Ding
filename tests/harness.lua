@@ -337,8 +337,14 @@ function CreateFrame(ftype, name, parent, template)
   function f:GetHeight() return self.size[2] end
   function f:GetName() return self.name end
   function f:GetParent() return self.parent end
-  function f:GetLeft() return self._left or 0 end
-  function f:GetRight() return self._right or ((self._left or 0) + (self.size and self.size[1] or 0)) end
+  function f:GetLeft()
+    if self._rect then return self._rect.left end
+    return self._left or 0
+  end
+  function f:GetRight()
+    if self._rect then return self._rect.left + self._rect.width end
+    return self._right or ((self._left or 0) + (self.size and self.size[1] or 0))
+  end
   function f:GetRect()
     if self._rect then
       local rect = self._rect
@@ -347,10 +353,12 @@ function CreateFrame(ftype, name, parent, template)
     return self:GetLeft(), self._bottom or 0, self.size[1], self.size[2]
   end
   function f:GetTop()
+    if self._rect then return self._rect.bottom + self._rect.height end
     local _, bottom, _, height = self:GetRect()
     return bottom + height
   end
   function f:GetBottom()
+    if self._rect then return self._rect.bottom end
     local _, bottom = self:GetRect()
     return bottom
   end
@@ -389,6 +397,11 @@ function CreateFrame(ftype, name, parent, template)
   function f:SetShown(v) self.shown = v and true or false end
   function f:SetChecked(v) self.checked = v and true or false end
   function f:GetChecked() return self.checked == true end
+  function f:SetMouseClickEnabled(v) self.mouseClickEnabled = v and true or false end
+  function f:SetCustomOnMouseUpHandler(handler) self._customOnMouseUp = handler end
+  function f:SetHideIfUnscrollable(v) self.hideIfUnscrollable = v end
+  function f:SetHideTrackIfThumbExceedsTrack(v) self.hideTrackIfThumbExceedsTrack = v end
+  function f:Update() self.updateCount = (self.updateCount or 0) + 1 end
   function f:SetAlpha(v) self.alpha = v end
   function f:GetAlpha() return self.alpha end
   function f:SetScale(v) self.scale = v end
@@ -498,7 +511,7 @@ function CreateFrame(ftype, name, parent, template)
     return mask
   end
   function f:CreateFontString()
-    local t = {}
+    local t = { parent = f }
     function t:SetPoint(point, relativeTo, relativePoint, x, y)
       if type(relativePoint) == "number" then x, y = relativeTo, relativePoint; relativeTo, relativePoint = nil, nil end
       self.lastPoint = { point = point, relativeTo = relativeTo, relativePoint = relativePoint, x = x or 0, y = y or 0 }
@@ -515,10 +528,28 @@ function CreateFrame(ftype, name, parent, template)
     function t:SetWordWrap(v) t.wordWrap = v end
     function t:SetFont() end
     function t:SetShadowOffset() end
+    function t:SetShadowColor() end
     function t:SetTextColor(r, g, b) self.color = { r, g, b } end
     function t:SetText(v) self.text = v end
     function t:GetText() return self.text end
-    function t:GetStringHeight() return 18 end
+    function t:GetStringWidth()
+      local text = t.text or ""
+      local longest = 0
+      for line in (text .. "\n"):gmatch("(.-)\n") do
+        local chars = 0
+        for i = 1, #line do
+          local b = line:byte(i)
+          if b < 128 or b >= 192 then chars = chars + 1 end
+        end
+        if chars > longest then longest = chars end
+      end
+      return longest * 15
+    end
+    function t:GetStringHeight()
+      local text = t.text or ""
+      local _, breaks = text:gsub("\n", "")
+      return 18 * (breaks + 1)
+    end
     self.fontString = t
     return t
   end
@@ -634,6 +665,13 @@ function CreateFrame(ftype, name, parent, template)
     f.PortraitContainer = { portrait = f:CreateTexture(nil, "OVERLAY") }
     function f:GetPortrait() return self.PortraitContainer.portrait end
     function f:SetPortraitToAsset(texture) self.PortraitContainer.portrait:SetTexture(texture) end
+  end
+  if template == "LargeSideTabButtonTemplate" then
+    f.Icon = f:CreateTexture(nil, "ARTWORK")
+    f.SelectedTexture = f:CreateTexture(nil, "BACKGROUND")
+  end
+  if template == "ScrollFrameTemplate" then
+    f.ScrollBar = CreateFrame("EventFrame", nil, f, "MinimalScrollBar")
   end
   if name then _G[name] = f end
   FRAMES[#FRAMES + 1] = f

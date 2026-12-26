@@ -346,6 +346,7 @@ local function NormalizeAreas(rawAreas)
   if rawAreas == nil then rawAreas = {} end
   local count = ArrayCount(rawAreas)
   if not count then return nil, "区域数据格式错误。" end
+  if count > (ns.Areas.MAX_AREAS or 8) then return nil, "最多 8 个区域。" end
   local areas, seen = {}, {}
   for i = 1, count do
     local a = rawAreas[i]

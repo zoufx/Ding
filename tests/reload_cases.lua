@@ -28,6 +28,10 @@ local UI = C.ui
 local E = NS.EditMode
 
 local function click(button)
+  if button and button._customOnMouseUp then
+    button._customOnMouseUp(button, "LeftButton", true)
+    return
+  end
   local fn = assert(button and button:GetScript("OnClick"), "缺少可点击按钮")
   fn(button, "LeftButton")
 end
@@ -62,16 +66,16 @@ check("重载：当前方案音效配置恢复",
   and NS.Sound.Get("riposte", "ready") == "02_sword_ring")
 
 SlashCmdList["DING"]("")
-check("重载：/ding 仍从技能池首页打开", C.frame:IsShown() and C.view == "pool" and #UI.areaRows == 2)
+check("重载：/ding 仍从技能池首页打开", C.frame:IsShown() and C.view == "pool" and #UI.areaTabs == 2)
 check("重载：进入世界后已按当前天赋点数排好技能池顺序（通用→敏锐→战斗→奇袭）",
   #UI.poolGroupOrder == 4
   and UI.poolGroupOrder[1] == TEST_GROUP_IDS.general
   and UI.poolGroupOrder[2] == TEST_GROUP_IDS.subtlety
   and UI.poolGroupOrder[3] == TEST_GROUP_IDS.combat
   and UI.poolGroupOrder[4] == TEST_GROUP_IDS.assassination)
-click(UI.areaRows[2])
+click(UI.areaTabs[2])
 check("重载：区域页恢复保存的显示顺序",
-  UI.areaTitle == nil and #UI.shownTiles == 2
+  UI.areaTitle ~= nil and UI.areaTitle:GetText() == "爆发" and #UI.shownTiles == 2
   and UI.shownTiles[1]._skillId == "strike"
   and UI.shownTiles[1]._caption:GetText() == "就绪"
   and UI.shownTiles[2]._skillId == "riposte"
