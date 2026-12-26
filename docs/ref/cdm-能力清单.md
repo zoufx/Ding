@@ -63,6 +63,7 @@ SpecAgnosticEssential=5, SpecAgnosticTracked=6, EquipSlotEssential=7, EquipSlotT
 - 团队 buff 聚合（GroupBuff，含 `C_UnitAuras.SetGroupBuffVisualAlerts` 一类视觉提醒）
 - 法术覆盖（天赋把 A 换成 B 时自动换图标）
 - 装备槽位型冷却（EquipSlot*）
+- 关闭设置窗口自动保存（`OnHide` → `CheckSaveCurrentLayout` → `SaveCurrentLayout`）：有实际布局改动（`HasPendingChanges` 且 `isVerboseChange`）时，调用 `UIErrorsFrame:AddExternalWarningMessage(COOLDOWN_VIEWER_SETTINGS_LAYOUT_SAVED_MESSAGE)` 显示黄色系统提示「冷却管理器布局已保存」；纯切换布局时 `isVerboseChange=false`，不提示。这不是确认弹窗；`UIErrorsFrame:AddExternalWarningMessage` 是普通 Lua 方法，可用同一方式从插件调用。依据：客户端 1.60.1.71037 UI 索引与 Gethe `forever` 分支 `734f065` 的 `CooldownViewerSettings.lua`、`UIErrorsFrame.lua`。
 
 ## 四、CDM 不做的事（= 我们的补全空间）
 

@@ -33,6 +33,18 @@ local FOOTER_CONCEPT_TEXT = table.concat({
   "监控类型：就绪（技能可使用）| 冷却（技能冷却中）| 缺失（需要维持的光环或状态缺失）| 追踪（自身或目标追踪的特殊光环存在时显示）| 目标（你施加给当前目标的减益存在）",
 }, "\n")
 local NOTE_HINT_TEXT = "在编辑模式中调整区域位置、图标样式和显隐"
+local CONFIG_SAVED_MESSAGE = "Ding 配置已保存"
+
+local function MarkConfigChanged()
+  C.changed = true
+end
+
+local function ShowConfigSavedNotice()
+  if C.changed then
+    C.changed = false
+    UIErrorsFrame:AddExternalWarningMessage(CONFIG_SAVED_MESSAGE)
+  end
+end
 
 local ICON_SIZE = 38
 local ICON_GAP = 8
@@ -381,6 +393,7 @@ C.ui = ui
 C.dialog = nil
 C.view = "pool"
 C.selectedAreaId = nil
+C.changed = false
 C.drag = nil
 C.collapsed = {}
 C.poolCollapsed = {}
@@ -878,29 +891,39 @@ CommitDrag = function()
   local area = A.Find(drag.areaId)
   local hover = drag.hover
   local ok, err = true, nil
+  local changed = false
   local removedRef
   if area and hover then
     if hover.kind == "hidden" then
       if drag.source == "shown" then
         removedRef = { skill = drag.skillId, mode = drag.mode }
         ok, err = A.RemoveSkill(area.id, drag.index)
+        if ok then changed = true end
       end
     elseif hover.kind == "shownAppend" then
       if drag.source == "hidden" then
         ok, err = A.AddSkill(area.id, drag.skillId, drag.mode)
+        if ok then changed = true end
       elseif drag.source == "shown" and area.type == ns.AreaType.SKILL then
         local list = area.skills or {}
-        if drag.index ~= #list then ok, err = A.MoveSkillTo(area.id, drag.index, #list) end
+        if drag.index ~= #list then
+          ok, err = A.MoveSkillTo(area.id, drag.index, #list)
+          if ok then changed = true end
+        end
       end
     elseif hover.kind == "shownTile" then
       if drag.source == "hidden" then
         local insertIndex
         if area.type == ns.AreaType.SKILL then insertIndex = hover.index + (hover.after and 1 or 0) end
         ok, err = A.AddSkill(area.id, drag.skillId, drag.mode, insertIndex)
+        if ok then changed = true end
       elseif drag.source == "shown" and area.type == ns.AreaType.SKILL and hover.index ~= drag.index then
         local targetPost = hover.index - ((drag.index < hover.index) and 1 or 0)
         local finalIndex = targetPost + (hover.after and 1 or 0)
-        ok, err = A.MoveSkillTo(area.id, drag.index, finalIndex)
+        if finalIndex ~= drag.index then
+          ok, err = A.MoveSkillTo(area.id, drag.index, finalIndex)
+          if ok then changed = true end
+        end
       end
     end
   end
@@ -908,6 +931,7 @@ CommitDrag = function()
     C.ShowTransientError(err)
     PlayUISound("COOLDOWN_LAYOUT_MANAGER_PLACEMENT_ERROR")
   end
+  if changed then MarkConfigChanged() end
   ClearDrag()
   ScheduleAreaRefresh()
   if ok and removedRef then HandleRemovedSoundRefs({ removedRef }) end
@@ -953,6 +977,7 @@ local function RemoveSkillFromShown(area, index)
     C.ShowTransientError(err)
     PlayUISound("COOLDOWN_LAYOUT_MANAGER_PLACEMENT_ERROR")
   end
+  if ok then MarkConfigChanged() end
   if ok and removedRef then HandleRemovedSoundRefs({ removedRef }) end
   ScheduleAreaRefresh()
 end
@@ -963,6 +988,7 @@ local function AddSkillToShown(area, skillId, mode)
     C.ShowTransientError(err)
     PlayUISound("COOLDOWN_LAYOUT_MANAGER_PLACEMENT_ERROR")
   end
+  if ok then MarkConfigChanged() end
   ScheduleAreaRefresh()
 end
 
@@ -1001,14 +1027,20 @@ local function OpenShownTileMenu(tile, area, index)
         soundMenu:CreateRadio("无", function()
           return SND.Get(assoc.skill, assoc.mode) == nil
         end, function()
-          SND.Set(assoc.skill, assoc.mode, nil)
+          if SND.Get(assoc.skill, assoc.mode) ~= nil then
+            SND.Set(assoc.skill, assoc.mode, nil)
+            MarkConfigChanged()
+          end
           ScheduleAreaRefresh()
         end, "")
         for _, option in ipairs(SND.GetOptions()) do
           local row = soundMenu:CreateRadio(option.label, function()
             return SND.Get(assoc.skill, assoc.mode) == option.id
           end, function()
-            SND.Set(assoc.skill, assoc.mode, option.id)
+            if SND.Get(assoc.skill, assoc.mode) ~= option.id then
+              SND.Set(assoc.skill, assoc.mode, option.id)
+              MarkConfigChanged()
+            end
             ScheduleAreaRefresh()
           end, option.id)
           if row then AddSoundPreviewButton(row, option.id) end
@@ -1431,12 +1463,16 @@ local function BuildCreateOrRenameDialog()
     if creating then
       local area, err = A.Create(name, d.areaType)
       if not area then d.name, d.error = name, err; BuildModal(); return end
+      MarkConfigChanged()
       CloseDialog()
       C.view, C.selectedAreaId = "area", area.id
       Refresh()
     else
+      local oldName = A.Find(d.areaId) and A.Find(d.areaId).name
       local ok, err = A.Rename(d.areaId, name)
       if not ok then d.name, d.error = name, err; BuildModal(); return end
+      local renamed = A.Find(d.areaId)
+      if renamed and renamed.name ~= oldName then MarkConfigChanged() end
       CloseDialog()
       Refresh()
     end
@@ -1468,6 +1504,7 @@ local function BuildDeleteDialog()
     local followingArea = index and before[index + 1] or nil
     local ok, err = A.Delete(d.areaId)
     if not ok then d.error = err; BuildModal(); return end
+    MarkConfigChanged()
     local nextArea = followingArea or previousArea
     if nextArea and A.Find(nextArea.id) then
       C.view, C.selectedAreaId = "area", nextArea.id
@@ -1492,9 +1529,14 @@ local function BuildSoundCleanupDialog()
   count:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -16)
   count:SetJustifyH("LEFT")
   FinishModalButtons("清掉全部音效", function()
+    local changed = false
     for _, entry in ipairs(entries) do
-      SND.Clear(entry.skill, entry.mode)
+      if SND.Get(entry.skill, entry.mode) then
+        SND.Clear(entry.skill, entry.mode)
+        changed = true
+      end
     end
+    if changed then MarkConfigChanged() end
     CloseDialog()
     ScheduleAreaRefresh()
   end, "保留音效")
@@ -1759,12 +1801,16 @@ local function BuildSchemeNameDialog()
   FinishModalButtons("保存", function()
     local name = ui.modalNameBox and ui.modalNameBox:GetText() or ""
     local ok, err
+    local changed
     if creating then
       ok, err = S.Create(name)
+      changed = ok
     elseif copying then
       ok, err = S.Copy(d.sourceName, name)
+      changed = ok
     else
       ok, err = S.Rename(d.sourceName, name)
+      changed = ok and not S.Exists(d.sourceName)
     end
     if not ok then
       d.name = name
@@ -1772,6 +1818,7 @@ local function BuildSchemeNameDialog()
       BuildModal()
       return
     end
+    if changed then MarkConfigChanged() end
     CloseDialog()
     if creating then C.view, C.selectedAreaId = "pool", nil end
     Refresh()
@@ -1796,6 +1843,7 @@ local function BuildSchemeDeleteDialog()
       BuildModal()
       return
     end
+    MarkConfigChanged()
     CloseDialog()
     C.view, C.selectedAreaId = "pool", nil
     Refresh()
@@ -1888,6 +1936,7 @@ local function BuildSchemeImportDialog()
       BuildModal()
       return
     end
+    MarkConfigChanged()
     CloseDialog()
     Refresh()
   end)
@@ -1917,6 +1966,7 @@ local function BuildSchemeMissingDialog()
       BuildModal()
       return
     end
+    MarkConfigChanged()
     CloseDialog()
     Refresh()
   end, "不导入")
@@ -2185,6 +2235,7 @@ local function EnsureFrame()
     CloseDialog()
     HideTooltip()
     StopConfigPreview()
+    ShowConfigSavedNotice()
   end)
 
   -- 只留透明拖动区；标题和关闭按钮由 ButtonFrameTemplate 提供。
@@ -2372,6 +2423,7 @@ function C.Open()
     return true
   end
   C.view, C.selectedAreaId, C.dialog = "pool", nil, nil
+  C.changed = false
   EnsureCdmWindowHooks()
   StartConfigPreview()
   f:Show()
@@ -2385,6 +2437,7 @@ function C.Close()
   CloseDialog()
   StopConfigPreview()
   if C.frame then C.frame:Hide() end
+  ShowConfigSavedNotice()
   HideTooltip()
 end
 

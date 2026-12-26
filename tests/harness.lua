@@ -35,6 +35,11 @@ function PlaySoundFile(path, channel)
   SOUND_FILES_PLAYED[#SOUND_FILES_PLAYED + 1] = { path = path, channel = channel }
   return true
 end
+UI_ERROR_MESSAGES = {}
+UIErrorsFrame = {}
+function UIErrorsFrame:AddExternalWarningMessage(message)
+  UI_ERROR_MESSAGES[#UI_ERROR_MESSAGES + 1] = message
+end
 STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 CustomAuraContainerAuraProcessingPolicy = { None = 0, ProcessAura = 1 }
 Enum = {

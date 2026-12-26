@@ -2084,3 +2084,138 @@ check("天赋排序：窗口关闭时 PLAYER_TALENT_UPDATE 只更新缓存，重
 C.Close()
 ResetTalentGroupPoints()
 C.RefreshTalentGroupOrder()
+
+-- 关闭配置窗口的“已保存”提示（照原生 CDM 的 UIErrorsFrame:AddExternalWarningMessage）。
+do
+  local function resetNoticeWindow()
+    C.Close()
+    advance(0)
+    E.editing, E.configPreviewOpen = false, false
+    E.staged, E.dirty, E.savedDuringExit = {}, false, false
+    DingCharacterDB = {
+      nextAreaId = 2,
+      areas = { { id = "area_1", type = "skill", name = "提醒", skills = {} } },
+      areaLayout = { test = {} },
+      activeScheme = "默认", otherSchemes = {},
+    }
+    NS.GetCharacterDB()
+    C.Close()
+    MENU_OPENED = {}
+    UI_ERROR_MESSAGES = {}
+    advance(0)
+  end
+
+  resetNoticeWindow()
+  C.Open()
+  C.view, C.selectedAreaId = "area", "area_1"
+  C.Refresh()
+  assignGeometry()
+  dragTo(UI.hiddenTiles[1], UI.displayHeader)
+  check("已保存提示：改动后关闭配置窗口前标记为本次有变化", C.changed == true)
+  C.Close()
+  check("已保存提示：改动后关闭配置窗口，用原生 UIErrorsFrame 系统提示显示一次「Ding 配置已保存」",
+    #UI_ERROR_MESSAGES == 1 and UI_ERROR_MESSAGES[1] == "Ding 配置已保存")
+  C.Open()
+  C.Close()
+  check("已保存提示：提示后标记清零，重开未改动关闭不再提示", #UI_ERROR_MESSAGES == 1)
+
+  resetNoticeWindow()
+  C.Open()
+  C.Close()
+  check("已保存提示：打开后未改动直接关闭不提示", #UI_ERROR_MESSAGES == 0)
+
+  resetNoticeWindow()
+  C.Open()
+  C.view, C.selectedAreaId = "area", "area_1"
+  C.Refresh()
+  click(UI.createButton)
+  click(UI.modalCancel)
+  C.Close()
+  check("已保存提示：打开并取消新建弹窗不算配置变化", #UI_ERROR_MESSAGES == 0)
+
+  resetNoticeWindow()
+  C.Open()
+  C.view, C.selectedAreaId = "area", "area_1"
+  C.Refresh()
+  assignGeometry()
+  dragTo(UI.hiddenTiles[1], UI.displayHeader)
+  C.frame:Hide()
+  C.frame:GetScript("OnHide")(C.frame)
+  check("已保存提示：Esc/直接隐藏窗口走的 OnHide 路径同样提示并清零",
+    #UI_ERROR_MESSAGES == 1 and UI_ERROR_MESSAGES[1] == "Ding 配置已保存" and C.changed == false)
+
+  resetNoticeWindow()
+  NS.GetCharacterDB().otherSchemes["另一个"] = { areas = {}, areaLayout = {}, sounds = {}, nextAreaId = 1 }
+  C.Open()
+  C.ApplySchemeSwitch("另一个")
+  C.Close()
+  check("已保存提示：只切换方案不算配置变化，关闭不提示",
+    NS.GetCharacterDB().activeScheme == "另一个" and #UI_ERROR_MESSAGES == 0)
+
+  resetNoticeWindow()
+  NS.GetCharacterDB().areas[1].skills = { { skill = "strike", mode = "ready" } }
+  C.Open()
+  C.view, C.selectedAreaId = "area", "area_1"
+  C.Refresh()
+  MENU_OPENED = {}
+  local soundTile = assert(modeTile(UI.shownTiles, "strike", "ready"))
+  soundTile:GetScript("OnMouseUp")(soundTile, "RightButton", true)
+  local soundMenu = MENU_OPENED[#MENU_OPENED].root.buttons[2]
+  soundMenu.radios[2].setSelected()
+  advance(0.1)
+  C.Close()
+  check("已保存提示：选择音效算配置变化，关闭时提示",
+    NS.Sound.Get("strike", "ready") == "01_ding" and #UI_ERROR_MESSAGES == 1
+    and UI_ERROR_MESSAGES[1] == "Ding 配置已保存")
+
+  resetNoticeWindow()
+  NS.GetCharacterDB().areas[1].skills = { { skill = "strike", mode = "ready" } }
+  NS.Sound.Set("strike", "ready", "01_ding")
+  C.Open()
+  C.view, C.selectedAreaId = "area", "area_1"
+  C.Refresh()
+  MENU_OPENED = {}
+  soundTile = assert(modeTile(UI.shownTiles, "strike", "ready"))
+  soundTile:GetScript("OnMouseUp")(soundTile, "RightButton", true)
+  soundMenu = MENU_OPENED[#MENU_OPENED].root.buttons[2]
+  soundMenu.radios[2].setSelected()
+  advance(0.1)
+  C.Close()
+  check("已保存提示：再次选择当前已有音效不算变化，不提示", #UI_ERROR_MESSAGES == 0)
+
+  resetNoticeWindow()
+  C.Open()
+  click(UI.createButton)
+  UI.modalNameBox:SetText("新提醒")
+  click(UI.modalConfirm)
+  check("已保存提示：新建区域算配置变化", #NS.Areas.List() == 2 and C.changed == true)
+  C.Close()
+  check("已保存提示：新建区域后关闭提示",
+    #UI_ERROR_MESSAGES == 1 and UI_ERROR_MESSAGES[1] == "Ding 配置已保存")
+
+  resetNoticeWindow()
+  C.Open()
+  C.view, C.selectedAreaId = "area", "area_1"
+  C.Refresh()
+  clickRename("area_1")
+  UI.modalNameBox:SetText("提醒")
+  click(UI.modalConfirm)
+  C.Close()
+  check("已保存提示：区域改名保存为原名不算变化，不提示", #UI_ERROR_MESSAGES == 0)
+
+  resetNoticeWindow()
+  C.Open()
+  C.OpenSchemeCopyDialog("默认")
+  UI.modalNameBox:SetText("副本")
+  click(UI.modalConfirm)
+  C.Close()
+  check("已保存提示：复制方案成功后关闭提示",
+    NS.Schemes.Exists("副本") and #UI_ERROR_MESSAGES == 1
+    and UI_ERROR_MESSAGES[1] == "Ding 配置已保存")
+
+  C.Close()
+  DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+  NS.GetCharacterDB()
+  UI_ERROR_MESSAGES = {}
+  advance(0)
+end
