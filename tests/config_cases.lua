@@ -417,6 +417,11 @@ local function setSkillLearned(skillId, learned)
   local skill = NS.GetSkill(skillId)
   for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = learned end
   if skill.learnedSpell then LEARNED[skill.learnedSpell] = learned end
+  if skill.learnedTalent then
+    local class = NS.GetClassRules()
+    local talent = class and class.talents and class.talents[skill.learnedTalent]
+    if talent then TRAIT_RANKS[talent.nodeID] = learned and 1 or 0 end
+  end
 end
 for _, skill in ipairs(NS.Areas.Skills()) do setSkillLearned(skill.id, true) end
 NS.RefreshLearned()
@@ -1770,6 +1775,37 @@ check("未学会：已学会 Tooltip 不再带「未学会」行",
   textLinesEqual(TOOLTIP.lines, expectedPoolLines("ghostly_strike")),
   textLinesDiff(TOOLTIP.lines, expectedPoolLines("ghostly_strike")))
 hover(poolCell("ghostly_strike"), false)
+
+-- 毒针是奇袭天赋，是否能学会只看天赋点数；法术书里查不到它的 ID 不代表未学会。
+LEARNED[1329328] = false
+TRAIT_RANKS[105712] = 0
+fire("SPELLS_CHANGED")
+check("毒针：天赋未点时技能池置灰", C.view == "pool" and poolCell("poison_needle") ~= nil
+  and poolCell("poison_needle").textures[1].desaturated == true)
+hover(poolCell("poison_needle"), true)
+local expectedPoisonUnlearnedTip = expectedPoolLines("poison_needle")
+expectedPoisonUnlearnedTip[#expectedPoisonUnlearnedTip + 1] = "未学会（可配置，当前不会在战斗中显示）"
+check("毒针：天赋未点时 Tooltip 提示未学会",
+  textLinesEqual(TOOLTIP.lines, expectedPoisonUnlearnedTip),
+  textLinesDiff(TOOLTIP.lines, expectedPoisonUnlearnedTip))
+hover(poolCell("poison_needle"), false)
+TRAIT_RANKS[105712] = 1
+fire("TRAIT_CONFIG_UPDATED")
+check("毒针：天赋 1 点后法术书未学也恢复彩色", C.view == "pool"
+  and poolCell("poison_needle") ~= nil and poolCell("poison_needle").textures[1].desaturated == false)
+hover(poolCell("poison_needle"), true)
+check("毒针：天赋 1 点后 Tooltip 不再提示未学会",
+  textLinesEqual(TOOLTIP.lines, expectedPoolLines("poison_needle")),
+  textLinesDiff(TOOLTIP.lines, expectedPoolLines("poison_needle")))
+hover(poolCell("poison_needle"), false)
+TRAIT_RANKS[105712] = 0
+fire("TRAIT_CONFIG_UPDATED")
+check("毒针：取消天赋后又变回未学会",
+  poolCell("poison_needle") ~= nil and poolCell("poison_needle").textures[1].desaturated == true)
+TRAIT_RANKS[105712] = 1
+fire("TRAIT_CONFIG_UPDATED")
+check("毒针：重新点出天赋后恢复已学会",
+  poolCell("poison_needle") ~= nil and poolCell("poison_needle").textures[1].desaturated == false)
 
 -- 12. 配置窗口：复用编辑模式预览（只读）、选中高亮、技能同步；预览不补位。
 C.Open()

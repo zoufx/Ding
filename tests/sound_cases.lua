@@ -13,6 +13,11 @@ local function resetLearned()
   for _, skill in ipairs(NS.Areas.Skills()) do
     for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = false end
     if skill.learnedSpell then LEARNED[skill.learnedSpell] = false end
+    if skill.learnedTalent then
+      local class = NS.GetClassRules()
+      local talent = class and class.talents and class.talents[skill.learnedTalent]
+      if talent then TRAIT_RANKS[talent.nodeID] = 0 end
+    end
   end
   NS.RefreshLearned()
 end
@@ -22,6 +27,11 @@ local function learnSkills(ids)
     local skill = NS.GetSkill(id)
     for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
     if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
+    if skill.learnedTalent then
+      local class = NS.GetClassRules()
+      local talent = class and class.talents and class.talents[skill.learnedTalent]
+      if talent then TRAIT_RANKS[talent.nodeID] = 1 end
+    end
   end
   NS.RefreshLearned()
 end

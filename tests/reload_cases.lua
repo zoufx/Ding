@@ -6,6 +6,7 @@ for _, skill in ipairs(NS.Areas.Skills()) do
   for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
   if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
 end
+TRAIT_RANKS[105712] = 1
 ResetTalentGroupPoints()
 SetTalentGroupPoints(TEST_GROUP_IDS.subtlety, 31)
 SetTalentGroupPoints(TEST_GROUP_IDS.combat, 16)

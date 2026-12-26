@@ -76,6 +76,16 @@ local function setLearned(ids, value)
   NS.RefreshLearned()
 end
 
+local function setSkillLearned(skill, learned)
+  for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = learned end
+  if skill.learnedSpell then LEARNED[skill.learnedSpell] = learned end
+  if skill.learnedTalent then
+    local class = NS.GetClassRules()
+    local talent = class and class.talents and class.talents[skill.learnedTalent]
+    if talent then TRAIT_RANKS[talent.nodeID] = learned and 1 or 0 end
+  end
+end
+
 local function visibleSkills(areaId)
   for _, entry in ipairs(NS.lastAreas or {}) do
     if entry.area.id == areaId then
@@ -114,7 +124,7 @@ local function resetState()
   SPELL_USABLE = {}
   SPELL_NO_POWER = {}
   COMBO_POINTS = 0
-  TRAIT_RANKS = { [105750] = 0 }
+  TRAIT_RANKS = { [105750] = 0, [105712] = 0 }
   for _, id in ipairs(READY_IDS) do LEARNED[id] = false end
   POISON_MAIN = { hasEnchant = true, enchantType = 3, timeLeft = 10 * 60 * 1000, charges = 100, enchantID = 623 }
   POISON_OFF = { hasEnchant = true, enchantType = 3, timeLeft = 10 * 60 * 1000, charges = 100, enchantID = 623 }
@@ -164,10 +174,7 @@ local function resetNativeState(nativeDirty)
 end
 
 for _, skill in ipairs(NS.Areas.Skills()) do
-  for _, spellId in ipairs(skill.spells or {}) do
-    LEARNED[spellId] = true
-  end
-  if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
+  setSkillLearned(skill, true)
 end
 fire("ADDON_LOADED", "Ding")
 
@@ -328,8 +335,7 @@ check("目标需求：未知取值隐藏", riposteVisible() == false)
 riposteRule.needTarget = "enemy"
 resetState()
 for _, skill in ipairs(NS.Areas.Skills()) do
-  for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
-  if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
+  setSkillLearned(skill, true)
 end
 NS.RefreshLearned()
 NS.RefreshDisplay()
@@ -1431,8 +1437,7 @@ check("容器：maxCount=nil 回到默认 5", track and track.maxFrameCount == 5
 
 -- 14. EditMode 基础
 for _, skill in ipairs(NS.Areas.Skills()) do
-  for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
-  if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
+  setSkillLearned(skill, true)
 end
 NS.RefreshLearned()
 NS.EditMode.RefreshPreviews()
@@ -2180,8 +2185,7 @@ do
   end
   resetState()
   for _, skill in ipairs(NS.Areas.Skills()) do
-    for _, spellId in ipairs(skill.spells or {}) do LEARNED[spellId] = true end
-    if skill.learnedSpell then LEARNED[skill.learnedSpell] = true end
+    setSkillLearned(skill, true)
   end
   NS.RefreshLearned()
   NS.RefreshDisplay()
@@ -2272,8 +2276,7 @@ do
 
   resetState()
   for _, rogueSkill in ipairs(NS.Areas.Skills()) do
-    for _, spellId in ipairs(rogueSkill.spells or {}) do LEARNED[spellId] = true end
-    if rogueSkill.learnedSpell then LEARNED[rogueSkill.learnedSpell] = true end
+    setSkillLearned(rogueSkill, true)
   end
   NS.RefreshLearned()
   NS.RefreshDisplay()
@@ -2398,8 +2401,7 @@ do
   UnitClass = originalUnitClass
   resetState()
   for _, rogueSkill in ipairs(NS.Areas.Skills()) do
-    for _, spellId in ipairs(rogueSkill.spells or {}) do LEARNED[spellId] = true end
-    if rogueSkill.learnedSpell then LEARNED[rogueSkill.learnedSpell] = true end
+    setSkillLearned(rogueSkill, true)
   end
   NS.RefreshLearned()
   NS.RefreshDisplay()
@@ -2540,8 +2542,7 @@ do
   UnitClass = originalUnitClass
   resetState()
   for _, rogueSkill in ipairs(NS.Areas.Skills()) do
-    for _, spellId in ipairs(rogueSkill.spells or {}) do LEARNED[spellId] = true end
-    if rogueSkill.learnedSpell then LEARNED[rogueSkill.learnedSpell] = true end
+    setSkillLearned(rogueSkill, true)
   end
   NS.RefreshLearned()
   NS.RefreshDisplay()
@@ -2586,6 +2587,60 @@ do
   C_Traits = savedTraits
   TRAIT_RANKS[105914] = nil
   UnitClass = originalUnitClass
+end
+
+do
+  local rogue = NS.classRules.ROGUE
+  local skill = rogue and rogue.skills and rogue.skills.poison_needle
+  local talent = rogue and rogue.talents and rogue.talents.poison_needle
+  local mode = skill and skill.modes and skill.modes.selfbuff
+  local modeCount = 0
+  if skill then for _ in pairs(skill.modes or {}) do modeCount = modeCount + 1 end end
+  check("盗贼：毒针静态规则改为按天赋识别",
+    skill ~= nil and skill.learnedTalent == "poison_needle"
+    and skill.learnedSpell == nil and skill.spells == nil and skill.texture == nil
+    and skill.group == 11580 and skill.order == 2 and modeCount == 1
+    and mode ~= nil and type(mode.auraIDs) == "table" and #mode.auraIDs == 1
+    and mode.auraIDs[1] == 1310703 and mode.description == "获得毒针效果时显示，效果结束即消失")
+  check("盗贼：毒针不配 spells 时图标回退到追踪光环 1310703",
+    NS.GetSkillTexture(skill) == 100000 + 1310703)
+  check("盗贼：毒针天赋节点（树 1111、节点 105712、满级 1）",
+    talent ~= nil and talent.treeID == 1111 and talent.nodeID == 105712 and talent.maxRank == 1)
+
+  local originalUnitClass = UnitClass
+  local originalGetNodeInfo = C_Traits.GetNodeInfo
+  UnitClass = function() return "Rogue", "ROGUE", 4 end
+  LEARNED[1329328] = false
+  TRAIT_RANKS[105712] = 0
+  check("盗贼：毒针天赋 0 点且法术书未学时未学会", NS.IsSkillLearned(skill) == false)
+  TRAIT_RANKS[105712] = 1
+  check("盗贼：毒针法术书未学但天赋 1 点时已学会", NS.IsSkillLearned(skill) == true)
+  TRAIT_RANKS[105712] = 0
+  LEARNED[1329328] = true
+  check("盗贼：毒针只让法术书判定为已学会、天赋 0 点时仍未学会", NS.IsSkillLearned(skill) == false)
+  C_Traits.GetNodeInfo = function() error("boom") end
+  check("盗贼：毒针天赋读取报错时未学会", NS.IsSkillLearned(skill) == false)
+  C_Traits.GetNodeInfo = originalGetNodeInfo
+  local savedTraits = C_Traits
+  C_Traits = nil
+  check("盗贼：C_Traits 不可用时毒针未学会", NS.IsSkillLearned(skill) == false)
+  C_Traits = savedTraits
+  UnitClass = originalUnitClass
+
+  resetState()
+  TRAIT_RANKS[105712] = 0
+  LEARNED[1329328] = false
+  NS.RefreshLearned()
+  NS.RefreshDisplay()
+  local track = findContainerByName("DingArea_area_3")
+  local ids = track and track.group.opts.candidateFilters.includeSpellIDs
+  check("盗贼：毒针未点天赋时追踪候选不含 1310703", ids ~= nil and ids[1310703] == nil)
+  TRAIT_RANKS[105712] = 1
+  NS.RefreshLearned()
+  NS.RefreshDisplay()
+  track = findContainerByName("DingArea_area_3")
+  ids = track and track.group.opts.candidateFilters.includeSpellIDs
+  check("盗贼：毒针天赋 1 点时追踪候选包含 1310703", ids ~= nil and ids[1310703] == true)
 end
 
 SlashCmdList["DING"]("test")

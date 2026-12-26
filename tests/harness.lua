@@ -693,7 +693,7 @@ C_Secrets = {
 C_ClassTalents = {
   GetActiveConfigID = function() return 1 end,
 }
-TRAIT_RANKS = { [105750] = 0 }
+TRAIT_RANKS = { [105750] = 0, [105712] = 0 }
 TEST_GROUP_IDS = { general = "general", assassination = 11580, combat = 11573, subtlety = 11572 }
 TRAIT_TREE_ID = 1111
 TRAIT_GROUP_DEFS = {

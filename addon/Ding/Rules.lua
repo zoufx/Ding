@@ -46,6 +46,8 @@ ns.classRules = {
     talents = {
       -- 敏锐天赋「靴中剑」：节点满级时刺击才附加连击点条件。
       boot_knife = { treeID = 1111, nodeID = 105750, maxRank = 5 },
+      -- 奇袭天赋「毒针」：点出即学会，不能按法术书判定。
+      poison_needle = { treeID = 1111, nodeID = 105712, maxRank = 1 },
     },
     -- 技能特殊判定的声明。通用求值器按字段读取输入并判定，新增技能复用这些条件；
     -- 新机制才需要新增求值类型。运行层也从同一份声明推导需要订阅的输入。
@@ -358,7 +360,7 @@ ns.classRules = {
         name = "毒针",
         group = 11580,
         order = 2,
-        spells = { 1329328 },
+        learnedTalent = "poison_needle",
         modes = {
           [ns.Mode.SELF_BUFF] = {
             auraIDs = { 1310703 },
