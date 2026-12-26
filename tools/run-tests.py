@@ -19,7 +19,7 @@ except ImportError:
         sys.exit(2)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ADDON_FILES = ["Data.lua", "Rules.lua", "Core.lua", "Sound.lua", "Runtime.lua", "Areas.lua", "Schemes.lua", "Native.lua", "EditMode.lua", "Transfer.lua", "Config.lua"]
+ADDON_FILES = ["Data.lua", "Names.lua", "Rules.lua", "Core.lua", "Sound.lua", "Runtime.lua", "Areas.lua", "Schemes.lua", "Native.lua", "EditMode.lua", "Transfer.lua", "Config.lua"]
 
 
 def read(path: pathlib.Path) -> str:

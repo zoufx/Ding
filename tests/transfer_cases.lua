@@ -5,6 +5,7 @@ local T = NS.Transfer
 local C = NS.Config
 local E = NS.EditMode
 local UI = C.ui
+local N = NS.Names
 
 local savedNative = NATIVE_LAYOUTS
 
@@ -70,6 +71,51 @@ check("方案数据：名称校验（空白/同名）", select(1, S.ValidateName
   and select(1, S.ValidateName("默认")) == nil
   and S.ValidateName("  团本  ") == "团本")
 
+-- 1b. 名称白名单与长度：区域名 1–5 个汉字；方案名 1–20 个汉字/字母/数字/-/_。
+check("名称规则：区域名 1–5 个汉字，首尾空白裁剪",
+  N.ValidateAreaName("重要") == "重要"
+  and N.ValidateAreaName("  重要  ") == "重要"
+  and N.ValidateAreaName("一二三四五") == "一二三四五")
+check("名称规则：区域名超 5 个汉字或含非汉字拒绝",
+  N.ValidateAreaName("一二三四五六") == nil
+  and N.ValidateAreaName("追踪1") == nil
+  and N.ValidateAreaName("abc") == nil
+  and N.ValidateAreaName("重 要") == nil
+  and N.ValidateAreaName("重要!") == nil
+  and N.ValidateAreaName("重要😀") == nil
+  and N.ValidateAreaName("") == nil)
+check("名称规则：方案名白名单 + 20 字符上限",
+  N.ValidateSchemeName("  团本  ") == "团本"
+  and N.ValidateSchemeName("Raid-1_test") == "Raid-1_test"
+  and N.ValidateSchemeName(string.rep("汉", 20)) == string.rep("汉", 20)
+  and N.ValidateSchemeName(string.rep("A", 20)) == string.rep("A", 20))
+check("名称规则：方案名超 20 字符或含非法字符拒绝",
+  N.ValidateSchemeName(string.rep("汉", 21)) == nil
+  and N.ValidateSchemeName("Raid 1") == nil
+  and N.ValidateSchemeName("Raid.1") == nil
+  and N.ValidateSchemeName("方案/1") == nil
+  and N.ValidateSchemeName("方案+1") == nil
+  and N.ValidateSchemeName("方案·1") == nil
+  and N.ValidateSchemeName("方案😀") == nil
+  and N.ValidateSchemeName("") == nil)
+check("名称规则：前端过滤只保留白名单并截断",
+  N.SanitizeAreaInput("重 a要1！三四五六") == "重要三四五"
+  and N.SanitizeSchemeInput(" 方案A-1_b.2/😀") == "方案A-1_b2"
+  and N.SanitizeSchemeInput(string.rep("A", 20) .. "B") == string.rep("A", 20)
+  and N.SanitizeSchemeInput("一二三四五六七八九十一二三四五六七八九十甲")
+    == string.rep("一二三四五六七八九十", 2))
+check("名称规则：ValidateName 同步拒绝非法/超长方案名",
+  S.ValidateName(string.rep("汉", 21)) == nil
+  and S.ValidateName("Raid 1") == nil
+  and S.ValidateName("Raid-1") == "Raid-1")
+local badAreaName, badAreaErr = NS.Areas.Create("abc", "skill")
+local longAreaName = NS.Areas.Create("一二三四五六", "skill")
+local badRename, badRenameErr = NS.Areas.Rename("area_1", "重要1")
+check("名称规则：区域 Create/Rename 拒绝非法/超长且不改数据",
+  badAreaName == nil and type(badAreaErr) == "string"
+  and longAreaName == nil and badRename == nil and type(badRenameErr) == "string"
+  and #DingCharacterDB.areas == 2 and DingCharacterDB.areas[1].name == "重要")
+
 -- 2. 编码解码往返（中文名、小数、布尔、数组、对象）。
 local exported = assert(T.ExportScheme("默认"))
 check("导入导出：导出带版本前缀", type(exported) == "string" and exported:match("^DING1:%d+:%d+:[A-Za-z0-9+/=]+$") ~= nil)
@@ -122,20 +168,37 @@ check("导入清洗：丢弃不存在的区域记录与空布局桶",
 check("导入清洗：未知技能/模式按约定保留", cleanedPlan.payload.areas[1].skills[1].skill == "unknown_skill"
   and cleanedPlan.payload.areas[1].skills[1].mode == "unknown_mode")
 check("导入清洗：nextAreaId 至少为最大区域 id + 1",
-  assert(T.PlanImport(rawPayload({ areas = { { id = "area_7", type = "skill", name = "x", skills = {} } } }))).payload.nextAreaId == 8)
+  assert(T.PlanImport(rawPayload({ areas = { { id = "area_7", type = "skill", name = "甲", skills = {} } } }))).payload.nextAreaId == 8)
 
 local badLayout = rawPayload({ areaLayout = { test = { area_1 = { iconSize = 999 } } } })
 local badPlan, badErr = T.PlanImport(badLayout)
 check("导入校验：字段超范围整单拒绝", badPlan == nil and tostring(badErr):find("图标尺寸") ~= nil)
 local dupPlan = T.PlanImport(rawPayload({ areas = {
-  { id = "area_1", type = "skill", name = "a", skills = {} },
-  { id = "area_1", type = "skill", name = "b", skills = {} },
+  { id = "area_1", type = "skill", name = "甲", skills = {} },
+  { id = "area_1", type = "skill", name = "乙", skills = {} },
 } }))
 check("导入校验：区域 id 重复拒绝", dupPlan == nil)
-local badTypePlan = T.PlanImport(rawPayload({ areas = { { id = "area_1", type = "bad", name = "a", skills = {} } } }))
+local badTypePlan = T.PlanImport(rawPayload({ areas = { { id = "area_1", type = "bad", name = "甲", skills = {} } } }))
 check("导入校验：未知区域类型拒绝", badTypePlan == nil)
 local badPosPlan = T.PlanImport(rawPayload({ areaLayout = { test = { area_1 = { position = { point = "CENTER", x = "0", y = 0 } } } } }))
 check("导入校验：非数字位置拒绝", badPosPlan == nil)
+
+local noNamePayload = assert(T.EncodePayload({ areas = {}, areaLayout = {}, nextAreaId = 1 }))
+check("导入校验：编码方案名必填且合规",
+  T.PlanImport(noNamePayload) == nil
+  and T.PlanImport(rawPayload({ name = "" })) == nil
+  and T.PlanImport(rawPayload({ name = string.rep("汉", 21) })) == nil
+  and T.PlanImport(rawPayload({ name = "备份.1" })) == nil
+  and T.PlanImport(rawPayload({ name = "备份 1" })) == nil)
+local function areasWithName(areaName)
+  return rawPayload({ areas = { { id = "area_1", type = "skill", name = areaName, skills = {} } } })
+end
+check("导入校验：编码内区域名按 1–5 个汉字整单拒绝",
+  T.PlanImport(areasWithName("abc")) == nil
+  and T.PlanImport(areasWithName("重1")) == nil
+  and T.PlanImport(areasWithName("一二三四五六")) == nil
+  and T.PlanImport(areasWithName("重 要")) == nil
+  and assert(T.PlanImport(areasWithName("重要"))).payload.areas[1].name == "重要")
 
 -- 5. 原生布局缺失：两种选择与新增方案语义。
 local plan = assert(T.PlanImport(exported))
@@ -256,28 +319,147 @@ check("配置窗口：导出弹窗文本可解码为当前方案", type(exported
   and assert(T.DecodeText(exportedText)).name == "窗口新方案")
 C.Close()
 
--- 9. 配置窗口导入弹窗 + 缺失布局提示的分支。
+-- 9. 名称输入前端过滤 + 配置窗口导入弹窗两阶段。
 resetChar(sampleAreas(), sampleLayout(), 5)
 setNative({ "test", "星" })
 C.Open()
+local function FireUserText(box, text)
+  box:SetText(text)
+  local onChange = box:GetScript("OnTextChanged")
+  if onChange then onChange(box, true) end
+  return box:GetText()
+end
+local function ClickModalConfirm()
+  local button = UI.modalConfirm
+  if button then button:GetScript("OnClick")(button) end
+end
+local function ClickModalCancel()
+  local button = UI.modalCancel
+  if button then button:GetScript("OnClick")(button) end
+end
+UI.createButton:GetScript("OnClick")()
+check("名称输入：区域名框上限 5，不合规字符与超长静默过滤",
+  C.dialog and C.dialog.kind == "create"
+  and UI.modalNameBox.maxLetters == 5
+  and FireUserText(UI.modalNameBox, "重a要1！二三四五六") == "重要二三四")
+UI.modalNameBox:SetText("abc123")
+local areaOnChange = UI.modalNameBox:GetScript("OnTextChanged")
+if areaOnChange then areaOnChange(UI.modalNameBox, false) end
+check("名称输入：非用户输入不清洗（旧名称原样预填）", UI.modalNameBox:GetText() == "abc123")
+ClickModalCancel()
+check("名称输入：取消区域弹窗关闭", C.dialog == nil)
+
+C.OpenSchemeCreateDialog()
+check("名称输入：方案名框上限 20，非法字符过滤、超长截断",
+  C.dialog and C.dialog.kind == "scheme_new"
+  and UI.modalNameBox.maxLetters == 20
+  and FireUserText(UI.modalNameBox, "方案 A-1_b.2/😀") == "方案A-1_b2"
+  and FireUserText(UI.modalNameBox, string.rep("A", 20) .. "B") == string.rep("A", 20))
+ClickModalCancel()
+check("名称输入：取消方案弹窗关闭", C.dialog == nil)
+
 local importText = assert(T.ExportScheme("默认"))
+local importBeforeCount = S.Count()
 setNative({ "test" })
 C.OpenSchemeImportDialog()
-check("导入弹窗：打开并保留输入框/名称框", C.dialog and C.dialog.kind == "scheme_import"
-  and UI.modalImportBox ~= nil and UI.modalNameBox ~= nil)
+check("导入弹窗：初始紧凑、只有编码框与导入按钮",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "input"
+  and UI.modalImportBox ~= nil and UI.modalNameBox == nil
+  and UI.modalConfirm.text == "导入" and UI.modalPanel:GetHeight() == 320)
+UI.modalImportBox:SetText("not-a-code")
+ClickModalConfirm()
+check("导入弹窗：解析失败停在输入阶段并保留错误",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "input"
+  and UI.modalNameBox == nil and UI.modalConfirm.text == "导入"
+  and type(C.dialog.error) == "string" and S.Count() == importBeforeCount)
 UI.modalImportBox:SetText(importText)
+ClickModalConfirm()
+check("导入弹窗：解析成功预填名称并改为保存，不落库",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "parsed"
+  and UI.modalNameBox ~= nil and UI.modalNameBox:GetText() == "默认"
+  and UI.modalNameBox.maxLetters == 20
+  and UI.modalImportBox and UI.modalImportBox.enabled == false
+  and UI.modalConfirm.text == "保存" and UI.modalPanel:GetHeight() == 380
+  and S.Count() == importBeforeCount and not S.Exists("弹窗导入"))
+ClickModalConfirm()
+check("导入弹窗：保存时重名报错且停在保存阶段",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "parsed"
+  and type(C.dialog.error) == "string" and UI.modalConfirm.text == "保存"
+  and S.Count() == importBeforeCount)
+UI.modalNameBox:SetText("   ")
+ClickModalConfirm()
+check("导入弹窗：保存时空名报错",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "parsed"
+  and type(C.dialog.error) == "string" and S.Count() == importBeforeCount)
+UI.modalNameBox:SetText("非法!名称")
+ClickModalConfirm()
+check("导入弹窗：保存时非法字符报错",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "parsed"
+  and type(C.dialog.error) == "string" and S.Count() == importBeforeCount)
 UI.modalNameBox:SetText("弹窗导入")
-local importClick = UI.modalConfirm:GetScript("OnClick")
-if importClick then importClick(UI.modalConfirm) end
-check("导入弹窗：原生布局缺失进入警告弹窗", C.dialog and C.dialog.kind == "scheme_missing"
+ClickModalConfirm()
+check("导入弹窗：名称通过后缺布局进入确认，仍未落库",
+  C.dialog and C.dialog.kind == "scheme_missing"
   and UI.modalConfirm and UI.modalConfirm.text == "忽略并导入"
-  and UI.modalCancel and UI.modalCancel.text == "不导入")
-local ignoreClick = UI.modalConfirm:GetScript("OnClick")
-if ignoreClick then ignoreClick(UI.modalConfirm) end
-check("导入弹窗：忽略并导入新增方案且不切换", S.Exists("弹窗导入")
-  and S.GetActiveName() == "默认" and S.Count() == 2
+  and UI.modalCancel and UI.modalCancel.text == "不导入"
+  and S.Count() == importBeforeCount and not S.Exists("弹窗导入"))
+ClickModalCancel()
+check("导入弹窗：不导入返回已解析阶段并保留缓存与名称",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "parsed"
+  and C.dialog.plan ~= nil and UI.modalNameBox:GetText() == "弹窗导入"
+  and UI.modalImportBox.enabled == false and UI.modalConfirm.text == "保存"
+  and S.Count() == importBeforeCount and not S.Exists("弹窗导入"))
+ClickModalConfirm()
+check("导入弹窗：再次保存重新进入缺布局确认",
+  C.dialog and C.dialog.kind == "scheme_missing" and S.Count() == importBeforeCount)
+ClickModalConfirm()
+check("导入弹窗：忽略并导入后落库且不切换",
+  C.dialog == nil and S.Exists("弹窗导入") and S.GetActiveName() == "默认"
+  and S.Count() == importBeforeCount + 1
   and S.GetData("弹窗导入").areaLayout["星"] == nil)
+
+setNative({ "test", "星" })
+C.OpenSchemeImportDialog()
+UI.modalImportBox:SetText(assert(T.ExportScheme("默认")))
+ClickModalConfirm()
+check("导入弹窗：无缺布局解析后进入保存阶段",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "parsed"
+  and UI.modalNameBox ~= nil)
+UI.modalNameBox:SetText("直存_1-副本")
+ClickModalConfirm()
+check("导入弹窗：无缺布局时保存直接落库并关闭",
+  C.dialog == nil and S.Exists("直存_1-副本") and S.GetActiveName() == "默认"
+  and S.Count() == importBeforeCount + 2)
+
+C.OpenSchemeImportDialog()
+check("导入弹窗：重新打开不保留上次解析",
+  C.dialog and C.dialog.kind == "scheme_import" and C.dialog.phase == "input"
+  and C.dialog.plan == nil and C.dialog.text == "" and UI.modalNameBox == nil)
 C.Close()
+check("导入弹窗：关闭配置窗口清空缓存", C.dialog == nil)
+
+-- 9b. 旧存档里的不合规名称原样保留；要改名必须改成合规名称；旧导出按新规拒绝。
+resetChar({ { id = "area_1", type = "skill", name = "旧名称abc", skills = {} } }, {}, 2)
+DingCharacterDB.activeScheme = "旧方案!"
+DingCharacterDB.otherSchemes = {}
+NS.GetCharacterDB()
+local oldExport = assert(T.ExportScheme("旧方案!"))
+check("旧数据：不合规区域/方案名可读取、导出",
+  S.GetActiveName() == "旧方案!" and NS.Areas.Find("area_1").name == "旧名称abc"
+  and type(oldExport) == "string")
+check("旧数据：含非法名称的旧导出不能再导入", T.PlanImport(oldExport) == nil)
+local sameOldArea, sameOldAreaErr = NS.Areas.Rename("area_1", "旧名称abc")
+check("旧数据：不改旧名重命名区域被拒且数据不变",
+  sameOldArea == nil and type(sameOldAreaErr) == "string"
+  and NS.Areas.Find("area_1").name == "旧名称abc")
+check("旧数据：区域改成合规名成功",
+  NS.Areas.Rename("area_1", "新名") == true and NS.Areas.Find("area_1").name == "新名")
+local sameOldScheme, sameOldSchemeErr = S.Rename("旧方案!", "旧方案!")
+check("旧数据：不改旧名重命名方案被拒且数据不变",
+  sameOldScheme == nil and type(sameOldSchemeErr) == "string"
+  and S.GetActiveName() == "旧方案!")
+check("旧数据：方案改成合规名成功",
+  S.Rename("旧方案!", "新方案") == true and S.GetActiveName() == "新方案")
 
 -- 10. 切换方案保持左侧选中；新方案没有该区域 id 时才回退技能池。
 resetChar(sampleAreas(), sampleLayout(), 5)

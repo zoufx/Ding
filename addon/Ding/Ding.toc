@@ -10,6 +10,7 @@ Libs\LibStub\LibStub.lua
 Libs\LibCustomGlow-1.0\LibCustomGlow-1.0.lua
 Libs\LibEditMode\embed.xml
 Data.lua
+Names.lua
 Rules.lua
 Core.lua
 Sound.lua

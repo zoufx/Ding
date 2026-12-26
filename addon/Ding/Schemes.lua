@@ -5,12 +5,8 @@ local addonName, ns = ...
 
 ns.Schemes = ns.Schemes or {}
 local S = ns.Schemes
+local N = ns.Names
 local MAX_SCHEMES = 5
-
-local function Trim(value)
-  if type(value) ~= "string" then return nil end
-  return value:match("^%s*(.-)%s*$")
-end
 
 local function NormalizeScheme(data)
   if type(data) ~= "table" then data = {} end
@@ -59,8 +55,9 @@ end
 
 -- ignoreName 用于重命名：允许改成自己现在的名字。
 function S.ValidateName(name, ignoreName)
-  name = Trim(name)
-  if not name or name == "" then return nil, "方案名称不能为空。" end
+  local valid, err = N.ValidateSchemeName(name)
+  if not valid then return nil, err end
+  name = valid
   if S.Exists(name) and name ~= ignoreName then return nil, "已经有同名方案。" end
   return name
 end

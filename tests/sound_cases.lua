@@ -47,8 +47,9 @@ local function prepareRuntime(areas, layout)
   R.active = true
 end
 
+local SOUND_AREA_NAMES = { area_1 = "一号", area_2 = "二号", area_3 = "三号", area_4 = "四号" }
 local function soundArea(id, skills)
-  return { id = id, type = "skill", name = id, skills = skills }
+  return { id = id, type = "skill", name = SOUND_AREA_NAMES[id] or "测试", skills = skills }
 end
 
 local function modeTile(list, skillId, mode)

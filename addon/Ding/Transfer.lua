@@ -5,6 +5,7 @@ local addonName, ns = ...
 
 local T = {}
 ns.Transfer = T
+local N = ns.Names
 
 local MAX_TEXT_LENGTH = 512 * 1024
 local MAX_JSON_LENGTH = 384 * 1024
@@ -351,7 +352,9 @@ local function NormalizeAreas(rawAreas)
     if type(a) ~= "table" then return nil, "区域数据格式错误。" end
     if type(a.id) ~= "string" or a.id == "" or seen[a.id] then return nil, "区域 id 无效或重复。" end
     if type(a.type) ~= "string" or not ns.areaTypes[a.type] then return nil, "区域类型无效。" end
-    if type(a.name) ~= "string" or a.name == "" then return nil, "区域名称无效。" end
+    if type(a.name) ~= "string" then return nil, "区域名称无效。" end
+    local areaName, nameErr = N.ValidateAreaName(a.name)
+    if not areaName then return nil, nameErr or "区域名称无效。" end
     local rawSkills = a.skills
     if rawSkills == nil then rawSkills = {} end
     local skillCount = ArrayCount(rawSkills)
@@ -366,7 +369,7 @@ local function NormalizeAreas(rawAreas)
       skills[j] = { skill = item.skill, mode = item.mode }
     end
     seen[a.id] = true
-    areas[i] = { id = a.id, type = a.type, name = a.name, skills = skills }
+    areas[i] = { id = a.id, type = a.type, name = areaName, skills = skills }
   end
   return areas, seen
 end
@@ -430,6 +433,8 @@ end
 function T.NormalizeImport(raw)
   if type(raw) ~= "table" then return nil, "导入数据格式错误。" end
   if raw.name ~= nil and type(raw.name) ~= "string" then return nil, "方案名称数据无效。" end
+  local name, nameErr = N.ValidateSchemeName(raw.name)
+  if not name then return nil, nameErr or "方案名称无效。" end
   local areas, areaSet = NormalizeAreas(raw.areas)
   if not areas then return nil, areaSet or "区域数据格式错误。" end
   local areaLayout, err = NormalizeAreaLayout(raw.areaLayout, areaSet)
@@ -445,7 +450,6 @@ function T.NormalizeImport(raw)
   end
   local sounds, soundErr = ns.Sound.NormalizeMap(raw.sounds, true)
   if not sounds then return nil, soundErr end
-  local name = raw.name and raw.name:match("^%s*(.-)%s*$") or nil
   return {
     name = name, areas = areas, areaLayout = areaLayout,
     sounds = sounds, nextAreaId = nextAreaId,

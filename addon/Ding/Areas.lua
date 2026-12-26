@@ -5,11 +5,7 @@ local addonName, ns = ...
 
 ns.Areas = ns.Areas or {}
 local A = ns.Areas
-
-local function Trim(value)
-  if type(value) ~= "string" then return nil end
-  return value:match("^%s*(.-)%s*$")
-end
+local N = ns.Names
 
 local function FindIndex(id)
   for i, area in ipairs(ns.GetCharacterDB().areas) do
@@ -119,8 +115,9 @@ end
 
 function A.Create(name, areaType)
   if A.IsEditing() then return nil, "请先退出编辑模式。" end
-  name = Trim(name)
-  if not name or name == "" then return nil, "区域名称不能为空。" end
+  local validName, nameErr = N.ValidateAreaName(name)
+  if not validName then return nil, nameErr end
+  name = validName
   if not ns.areaTypes[areaType] then return nil, "区域类型无效。" end
   for _, existing in ipairs(A.List()) do
     if existing.name == name then return nil, "已经有同名区域。" end
@@ -147,8 +144,9 @@ function A.Rename(id, name)
   if A.IsEditing() then return nil, "请先退出编辑模式。" end
   local area = A.Find(id)
   if not area then return nil, "找不到这个区域。" end
-  name = Trim(name)
-  if not name or name == "" then return nil, "区域名称不能为空。" end
+  local validName, nameErr = N.ValidateAreaName(name)
+  if not validName then return nil, nameErr end
+  name = validName
   for _, existing in ipairs(A.List()) do
     if existing ~= area and existing.name == name then return nil, "已经有同名区域。" end
   end

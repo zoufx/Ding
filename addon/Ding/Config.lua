@@ -9,6 +9,7 @@ local A = ns.Areas
 local S = ns.Schemes
 local T = ns.Transfer
 local SND = ns.Sound
+local N = ns.Names
 
 local TYPE_LABEL = {}
 for _, def in ipairs(ns.AreaTypeDefs) do TYPE_LABEL[def.value] = def.label end
@@ -1383,10 +1384,12 @@ local function SetModalLayerTitle(titleText, descText, height, width)
   return desc
 end
 
-local function FinishModalButtons(confirmText, confirmFn, cancelText)
+local function FinishModalButtons(confirmText, confirmFn, cancelText, cancelFn)
   local host = ui.modalPanel
   local cancel = Track(host, NewButton(host, cancelText or "取消", MODAL_BUTTON_WIDTH, MODAL_BUTTON_HEIGHT,
-    function() CloseDialog() end))
+    function()
+      if cancelFn then cancelFn() else CloseDialog() end
+    end))
   cancel:SetPoint("BOTTOMLEFT", host, "BOTTOM", 5, 18)
   local confirm = Track(host, NewButton(host, confirmText, MODAL_BUTTON_WIDTH, MODAL_BUTTON_HEIGHT, confirmFn))
   confirm:SetPoint("BOTTOMRIGHT", host, "BOTTOM", -5, 18)
@@ -1403,6 +1406,23 @@ local function ModalError(text)
   return err
 end
 
+-- 名称框前端只做静默过滤：用户输入/粘贴/输入法上屏后立即去掉不合规字符并截到上限。
+-- OnTextChanged 的 userInput 为 false 时是 SetText 等程序写入（例如旧名称预填），不在这里改动。
+local function BindNameInput(box, sanitize, maxChars)
+  box:SetMaxLetters(maxChars)
+  box:SetScript("OnTextChanged", function(self, userInput)
+    if not userInput or self._dingNameFiltering then return end
+    if self.IsInIMECompositionMode and self:IsInIMECompositionMode() then return end
+    local text = self:GetText() or ""
+    local clean = sanitize(text)
+    if clean == text then return end
+    self._dingNameFiltering = true
+    self:SetText(clean)
+    self._dingNameFiltering = false
+    if self.SetCursorPosition then self:SetCursorPosition(#clean) end
+  end)
+end
+
 local function BuildCreateOrRenameDialog()
   local d = C.dialog
   local creating = d.kind == "create"
@@ -1417,10 +1437,10 @@ local function BuildCreateOrRenameDialog()
   box:SetSize(MODAL_WIDTH - 40, 28)
   box:SetPoint("TOPLEFT", nameLabel, "BOTTOMLEFT", 0, -6)
   box:SetAutoFocus(true)
-  box:SetMaxLetters(40)
   box:SetFontObject(GameFontHighlight or ChatFontNormal)
   box:SetTextInsets(8, 8, 4, 4)
   box:SetText(d.name or "")
+  BindNameInput(box, N.SanitizeAreaInput, N.AREA_MAX_CHARS)
   box:SetScript("OnEnterPressed", function(self)
     d.name = self:GetText()
     ui.modalConfirm:GetScript("OnClick")(ui.modalConfirm)
@@ -1785,10 +1805,10 @@ local function BuildSchemeNameDialog()
   box:SetSize(MODAL_WIDTH - 40, 28)
   box:SetPoint("TOPLEFT", nameLabel, "BOTTOMLEFT", 0, -6)
   box:SetAutoFocus(true)
-  box:SetMaxLetters(40)
   box:SetFontObject(GameFontHighlight or ChatFontNormal)
   box:SetTextInsets(8, 8, 4, 4)
   box:SetText(d.name or "")
+  BindNameInput(box, N.SanitizeSchemeInput, N.SCHEME_MAX_CHARS)
   box:SetScript("OnEnterPressed", function(self)
     d.name = self:GetText()
     AcceptModal()
@@ -1873,8 +1893,11 @@ end
 
 local function BuildSchemeImportDialog()
   local d = C.dialog
+  local parsed = d.phase == "parsed"
   local width = 460
-  local desc = SetModalLayerTitle("导入方案", "粘贴方案编码并填写方案名称。", 380, width)
+  local desc = SetModalLayerTitle("导入方案",
+    parsed and "核对方案名称后点击保存。" or "粘贴方案编码后点击导入。",
+    parsed and 380 or 320, width)
   local host = ui.modalPanel
   local importLabel = Track(host, NewLabel(host, "GameFontHighlightSmall", "方案编码", COLOR.muted))
   importLabel:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -10)
@@ -1882,64 +1905,89 @@ local function BuildSchemeImportDialog()
   Track(host, scroll)
   scroll:SetPoint("TOPLEFT", importLabel, "BOTTOMLEFT", 0, -6)
   if box then
-    if box.SetAutoFocus then box:SetAutoFocus(true) end
-    if box.SetFocus then box:SetFocus() end
+    if parsed then
+      if box.ClearFocus then box:ClearFocus() end
+      if box.SetEnabled then box:SetEnabled(false) end
+    else
+      if box.SetAutoFocus then box:SetAutoFocus(true) end
+      if box.SetFocus then box:SetFocus() end
+    end
   end
   ui.modalImportBox = box
-  local nameLabel = Track(host, NewLabel(host, "GameFontHighlightSmall", "方案名称", COLOR.muted))
-  nameLabel:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -10)
-  local nameBox = Track(host, CreateFrame("EditBox", nil, host, "InputBoxTemplate"))
-  nameBox:SetSize(width - 40, 28)
-  nameBox:SetPoint("TOPLEFT", nameLabel, "BOTTOMLEFT", 0, -6)
-  nameBox:SetAutoFocus(false)
-  nameBox:SetMaxLetters(40)
-  nameBox:SetFontObject(GameFontHighlight or ChatFontNormal)
-  nameBox:SetTextInsets(8, 8, 4, 4)
-  nameBox:SetText(d.name or "")
-  nameBox:SetScript("OnEnterPressed", function(self)
-    d.name = self:GetText()
-    AcceptModal()
-  end)
-  nameBox:SetScript("OnEscapePressed", function() CloseDialog() end)
-  ui.modalNameBox = nameBox
+  if parsed then
+    local nameLabel = Track(host, NewLabel(host, "GameFontHighlightSmall", "方案名称", COLOR.muted))
+    nameLabel:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -10)
+    local nameBox = Track(host, CreateFrame("EditBox", nil, host, "InputBoxTemplate"))
+    nameBox:SetSize(width - 40, 28)
+    nameBox:SetPoint("TOPLEFT", nameLabel, "BOTTOMLEFT", 0, -6)
+    nameBox:SetAutoFocus(false)
+    nameBox:SetFontObject(GameFontHighlight or ChatFontNormal)
+    nameBox:SetTextInsets(8, 8, 4, 4)
+    nameBox:SetText(d.name or "")
+    BindNameInput(nameBox, N.SanitizeSchemeInput, N.SCHEME_MAX_CHARS)
+    nameBox:SetScript("OnEnterPressed", function(self)
+      d.name = self:GetText()
+      AcceptModal()
+    end)
+    nameBox:SetScript("OnEscapePressed", function() CloseDialog() end)
+    ui.modalNameBox = nameBox
+    if nameBox.SetFocus then nameBox:SetFocus() end
+  end
   d.text, d.name = d.text or "", d.name or ""
   if d.error then ModalError(d.error) end
-  FinishModalButtons("导入", function()
-    local text = ui.modalImportBox and ui.modalImportBox:GetText() or d.text or ""
-    local name = ui.modalNameBox and ui.modalNameBox:GetText() or ""
-    d.text, d.name = text, name
-    local validName, nameErr = S.ValidateName(name)
-    if not validName then
-      d.error = nameErr or "方案名称无效。"
+  if parsed then
+    FinishModalButtons("保存", function()
+      local name = ui.modalNameBox and ui.modalNameBox:GetText() or d.name or ""
+      d.name = name
+      d.text = ui.modalImportBox and ui.modalImportBox:GetText() or d.text or ""
+      d.error = nil
+      local validName, nameErr = S.ValidateName(name)
+      if not validName then
+        d.error = nameErr or "方案名称无效。"
+        BuildModal()
+        return
+      end
+      if S.Count() >= S.MAX_SCHEMES then
+        d.error = "最多 5 个方案。"
+        BuildModal()
+        return
+      end
+      local plan = d.plan
+      if type(plan) ~= "table" or type(plan.payload) ~= "table" then
+        d.error = "没有可导入的数据。"
+        BuildModal()
+        return
+      end
+      if plan.missing and #plan.missing > 0 then
+        C.dialog = { kind = "scheme_missing", plan = plan, name = validName, text = d.text }
+        BuildModal()
+        return
+      end
+      local ok, applyErr = T.ApplyImport(plan, validName, false)
+      if not ok then
+        d.error = applyErr or "导入失败。"
+        BuildModal()
+        return
+      end
+      MarkConfigChanged()
+      CloseDialog()
+      Refresh()
+    end)
+  else
+    FinishModalButtons("导入", function()
+      local text = ui.modalImportBox and ui.modalImportBox:GetText() or d.text or ""
+      d.text = text
+      d.error = nil
+      local plan, err = T.PlanImport(text)
+      if not plan then
+        d.error = err or "导入数据无效。"
+        BuildModal()
+        return
+      end
+      d.phase, d.plan, d.name = "parsed", plan, plan.payload.name
       BuildModal()
-      return
-    end
-    if S.Count() >= S.MAX_SCHEMES then
-      d.error = "最多 5 个方案。"
-      BuildModal()
-      return
-    end
-    local plan, err = T.PlanImport(text)
-    if not plan then
-      d.error = err or "导入数据无效。"
-      BuildModal()
-      return
-    end
-    if plan.missing and #plan.missing > 0 then
-      C.dialog = { kind = "scheme_missing", plan = plan, name = validName }
-      BuildModal()
-      return
-    end
-    local ok, applyErr = T.ApplyImport(plan, validName, false)
-    if not ok then
-      d.error = applyErr or "导入失败。"
-      BuildModal()
-      return
-    end
-    MarkConfigChanged()
-    CloseDialog()
-    Refresh()
-  end)
+    end)
+  end
 end
 
 local function BuildSchemeMissingDialog()
@@ -1969,7 +2017,13 @@ local function BuildSchemeMissingDialog()
     MarkConfigChanged()
     CloseDialog()
     Refresh()
-  end, "不导入")
+  end, "不导入", function()
+    C.dialog = {
+      kind = "scheme_import", phase = "parsed",
+      text = d.text or "", name = d.name or "", plan = d.plan, error = nil,
+    }
+    BuildModal()
+  end)
 end
 
 local function BuildSchemeExportDialog()
@@ -2044,7 +2098,7 @@ end
 OpenSchemeImportDialog = function()
   if A.IsEditing() then C.ShowTransientError("请先退出编辑模式。"); return end
   if S.Count() >= S.MAX_SCHEMES then C.ShowTransientError("最多 5 个方案。"); return end
-  C.dialog = { kind = "scheme_import", text = "", name = "" }
+  C.dialog = { kind = "scheme_import", phase = "input", text = "", name = "" }
   BuildModal()
 end
 
