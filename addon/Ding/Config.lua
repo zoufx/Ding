@@ -29,11 +29,6 @@ local function SkillModeData(skill, mode)
   local data = type(skill) == "table" and type(skill.modes) == "table" and skill.modes[mode]
   if type(data) == "table" then return data end
 end
-local FOOTER_CONCEPT_TEXT = table.concat({
-  "区域类型：技能区域（技能状态） | 追踪区域（自身或目标追踪的特殊光环） | 目标区域（你施加给当前目标的减益）",
-  "监控类型：就绪（技能可使用）| 冷却（技能冷却中）| 缺失（需要维持的光环或状态缺失）| 追踪（自身或目标追踪的特殊光环存在时显示）| 目标（你施加给当前目标的减益存在）",
-}, "\n")
-local NOTE_HINT_TEXT = "在编辑模式中调整区域位置、图标样式和显隐"
 local CONFIG_SAVED_MESSAGE = "Ding 配置已保存"
 
 local function MarkConfigChanged()
@@ -66,6 +61,7 @@ local NOTE_HEIGHT = 100
 local BODY_BOTTOM = FOOTER_BOTTOM + FOOTER_HEIGHT + NOTE_GAP + NOTE_HEIGHT + 6
 local BODY_HEIGHT = WINDOW_HEIGHT - BODY_TOP - BODY_BOTTOM
 local RIGHT_SCROLL_HEIGHT = BODY_HEIGHT - 16
+local POOL_HEADER_SPACE_HEIGHT = 77 -- 技能池顶部原说明高度（真机约 76.58）；文字删除后暂留空白，待 UI 改造重排。
 local LIST_ROW_HEIGHT = 26
 local LIST_ROW_STEP = 30
 -- 重命名用 Blizzard 宠物改名按钮的原生铅笔 atlas；删除仍用 MenuVariants.CancelButtonTexture。
@@ -240,6 +236,13 @@ local function ClearDynamic(host)
   host._dynamic = {}
 end
 
+local function SetScrollOffset(scroll, offset)
+  local range = scroll:GetVerticalScrollRange() or 0
+  if offset < 0 then offset = 0 elseif offset > range then offset = range end
+  scroll:SetVerticalScroll(offset)
+  if scroll._dingUpdateScrollBar then scroll._dingUpdateScrollBar() end
+end
+
 local function NewScroll(parent, width, height)
   local scroll = CreateFrame("ScrollFrame", nil, parent)
   scroll:SetSize(width, height)
@@ -248,11 +251,7 @@ local function NewScroll(parent, width, height)
   scroll:SetScrollChild(content)
   scroll:EnableMouseWheel(true)
   scroll:SetScript("OnMouseWheel", function(self, delta)
-    local maxScroll = self.GetVerticalScrollRange and self:GetVerticalScrollRange() or 0
-    local current = self.GetVerticalScroll and self:GetVerticalScroll() or 0
-    local nextValue = math.max(0, math.min(maxScroll or 0, current - (delta or 0) * 48))
-    if self.SetVerticalScroll then self:SetVerticalScroll(nextValue) end
-    if self._dingUpdateScrollBar then self._dingUpdateScrollBar() end
+    SetScrollOffset(self, (self:GetVerticalScroll() or 0) - (delta or 0) * 48)
   end)
   scroll._dingContent = content
   return scroll, content
@@ -306,17 +305,14 @@ local function AttachThinScrollBar(scroll)
     syncing = true
     thumb:SetHeight(thumbHeight)
     bar:SetMinMaxValues(0, range)
+    -- 竖向 Slider 的值从顶端 0 向下增大，与 scroll offset 同向。
     bar:SetValue(offset)
     syncing = false
   end
 
   bar:SetScript("OnValueChanged", function(_, value)
     if syncing then return end
-    local range = scroll:GetVerticalScrollRange() or 0
-    local offset = value or 0
-    if offset < 0 then offset = 0 elseif offset > range then offset = range end
-    scroll:SetVerticalScroll(offset)
-    Update()
+    SetScrollOffset(scroll, value or 0)
   end)
   bar:EnableMouseWheel(true)
   bar:SetScript("OnMouseWheel", function(_, delta)
@@ -569,20 +565,15 @@ end
 local function BuildSkillPool()
   local body = ui.rightContent
   local width = ui.contentWidth or 252
-  local className = UnitClass("player")
-  local description = Track(body, NewLabel(body, "GameFontHighlightSmall",
-    "当前职业：" .. tostring(className or "") .. "；当前窗口图标仅用于展示，配置请选择左侧区域，再拖动图标到「显示」，"
-      .. "悬停图标可查看技能适用区域与监控类型", COLOR.muted, width))
-  description:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -2)
-  description:SetJustifyH("LEFT")
-  description:SetWordWrap(true)
-  ui.poolDescription = description
-  local descriptionHeight = description:GetStringHeight()
+  local headerSpace = Track(body, CreateFrame("Frame", nil, body))
+  headerSpace:SetSize(width, POOL_HEADER_SPACE_HEIGHT)
+  headerSpace:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -2)
+  ui.poolHeaderSpace = headerSpace
   local dividerGap, dividerHeight = 5, 13
   local divider = Track(body, body:CreateTexture(nil, "ARTWORK"))
   divider:SetTexture(DIVIDER_TEXTURE)
   divider:SetSize(width, dividerHeight)
-  divider:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -dividerGap)
+  divider:SetPoint("TOPLEFT", headerSpace, "BOTTOMLEFT", 0, -dividerGap)
   ui.poolDivider = divider
 
   local cellW, cellH, cols = ICON_CELL_W, POOL_CELL_H, ICON_COLS
@@ -607,7 +598,7 @@ local function BuildSkillPool()
   end
   -- 图标网格保持原来水平居中（左右各 15 留白）的排法。
   local gridLeft = math.floor((width - ((cols - 1) * cellW + ICON_SIZE)) / 2)
-  local sectionTop = 2 + descriptionHeight + dividerGap + dividerHeight + 8
+  local sectionTop = 2 + POOL_HEADER_SPACE_HEIGHT + dividerGap + dividerHeight + 8
   local sectionHeaderHeight = 22
   local nextTop = sectionTop
   local lastBottom = sectionTop
@@ -2370,15 +2361,6 @@ local function EnsureFrame()
   local enter = NewButton(footer, "编辑模式", 112, FOOTER_HEIGHT, function() C.EnterEditMode() end)
   -- 与原生 CooldownViewerSettings.UndoButton 同位置：BOTTOMRIGHT 主窗，x=-3、y=4。
   enter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, FOOTER_BOTTOM)
-  enter:SetScript("OnEnter", function(self)
-    if not GameTooltip then return end
-    pcall(function()
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:AddLine(NOTE_HINT_TEXT, 1, 1, 1, true)
-      GameTooltip:Show()
-    end)
-  end)
-  enter:SetScript("OnLeave", HideTooltip)
   ui.enterEditModeButton = enter
 
   local schemeDropdown = CreateFrame("DropdownButton", nil, footer, "WowStyle1DropdownTemplate")
@@ -2391,27 +2373,11 @@ local function EnsureFrame()
   schemeDropdown:SetupMenu(BuildSchemeMenu)
   ui.schemeDropdown = schemeDropdown
 
-  -- footer 正上方的固定说明区：跨左右两栏，不属于右侧滚动内容，没有自己的底色。
+  -- footer 正上方的通栏空白占位：说明文字已删，区域与分隔线先保留，待 UI 改造重排。
   local notes = CreateFrame("Frame", nil, f)
   notes:SetPoint("BOTTOMLEFT", footer, "TOPLEFT", 0, NOTE_GAP)
   notes:SetSize(WINDOW_WIDTH - 32, NOTE_HEIGHT)
   ui.notes = notes
-  local noteText = notes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  noteText:SetPoint("TOPLEFT", notes, "TOPLEFT", 0, 0)
-  noteText:SetWidth(WINDOW_WIDTH - 32)
-  noteText:SetJustifyH("LEFT")
-  noteText:SetWordWrap(true)
-  noteText:SetTextColor(COLOR.muted[1], COLOR.muted[2], COLOR.muted[3])
-  noteText:SetText(FOOTER_CONCEPT_TEXT)
-  ui.noteText = noteText
-  local noteHint = notes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  noteHint:SetPoint("TOPLEFT", noteText, "BOTTOMLEFT", 0, 0)
-  noteHint:SetWidth(WINDOW_WIDTH - 32)
-  noteHint:SetJustifyH("RIGHT")
-  noteHint:SetWordWrap(true)
-  noteHint:SetTextColor(COLOR.gold[1], COLOR.gold[2], COLOR.gold[3])
-  noteHint:SetText(NOTE_HINT_TEXT)
-  ui.noteHintText = noteHint
   local noteDivider = notes:CreateTexture(nil, "ARTWORK")
   noteDivider:SetTexture(DIVIDER_TEXTURE)
   noteDivider:SetSize(WINDOW_WIDTH - 32, 8)
