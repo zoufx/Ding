@@ -60,6 +60,7 @@ function ShowUIPanel(frame)
 end
 SETTINGS_CATEGORIES = {}
 SETTINGS_ADDON_CATEGORIES = {}
+OPEN_TO_CATEGORY_CALLS = {}
 HIDE_UI_PANEL_CALLS = {}
 MENU_OPENED = {}
 AnchorUtil = {}
@@ -144,7 +145,9 @@ function Settings.RegisterAddOnCategory(category)
   category.categorySet = 2
   SETTINGS_ADDON_CATEGORIES[#SETTINGS_ADDON_CATEGORIES + 1] = category
 end
-function Settings.OpenToCategory() end
+function Settings.OpenToCategory(categoryID)
+  OPEN_TO_CATEGORY_CALLS[#OPEN_TO_CATEGORY_CALLS + 1] = categoryID
+end
 SettingsPanel = { shown = true }
 function SettingsPanel:IsShown() return self.shown end
 function HideUIPanel(panel)
@@ -703,6 +706,9 @@ function CreateFrame(ftype, name, parent, template)
     function f:GetPortrait() return self.PortraitContainer.portrait end
     function f:SetPortraitToAsset(texture) self.PortraitContainer.portrait:SetTexture(texture) end
   end
+  if template == "UICheckButtonTemplate" then
+    f.Text = f:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  end
   if template == "LargeSideTabButtonTemplate" then
     f.Icon = f:CreateTexture(nil, "ARTWORK")
     f.SelectedTexture = f:CreateTexture(nil, "BACKGROUND")
@@ -1013,9 +1019,46 @@ function GLOW.ProcGlow_Stop(frame)
   GLOW.stopped[#GLOW.stopped + 1] = frame
 end
 GLOW_STUB = GLOW
+DBICON_STUB = { objects = {}, buttons = {}, databases = {}, iconOverrides = {}, registerCount = 0 }
+function DBICON_STUB:Register(name, object, db)
+  self.registerCount = self.registerCount + 1
+  self.objects[name] = object
+  self.databases[name] = db
+  local button = CreateFrame("Button", "LibDBIcon10_" .. name, nil)
+  button:SetShown(not (db and db.hide))
+  self.buttons[name] = button
+end
+function DBICON_STUB:IsRegistered(name) return self.objects[name] ~= nil end
+function DBICON_STUB:Refresh(name, db)
+  local button = self.buttons[name]
+  if not button then return end
+  if db then self.databases[name] = db end
+  local saved = self.databases[name]
+  button:SetShown(not (saved and saved.hide))
+end
+function DBICON_STUB:Hide(name)
+  local button = self.buttons[name]
+  if button then button:Hide() end
+end
+function DBICON_STUB:Show(name)
+  local button = self.buttons[name]
+  if button then button:Show() end
+end
+function DBICON_STUB:SetButtonIcon(name, texture, size, framePoint, offsetX, offsetY)
+  self.iconOverrides[name] = {
+    texture = texture, size = size, framePoint = framePoint, offsetX = offsetX, offsetY = offsetY,
+  }
+end
+LDB_STUB = { objects = {} }
+function LDB_STUB:NewDataObject(name, object)
+  self.objects[name] = object
+  return object
+end
 LibStub = function(name)
   if name == "LibEditMode" then return LIB end
   if name == "LibCustomGlow-1.0" then return GLOW end
+  if name == "LibDataBroker-1.1" then return LDB_STUB end
+  if name == "LibDBIcon-1.0" then return DBICON_STUB end
 end
 
 -- 对话框桩：模拟库的 dialog:Update（每次从池里取按钮、强制点亮，和 widgets/dialog.lua 一致）

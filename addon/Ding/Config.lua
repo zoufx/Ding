@@ -2662,12 +2662,30 @@ function C.Close()
   HideTooltip()
 end
 
+function C.Toggle()
+  if C.frame and C.frame:IsShown() then
+    C.Close()
+    return true
+  end
+  return C.Open()
+end
+
 local function DismissSettingsPanel()
   local panel = rawget(_G, "SettingsPanel")
   if panel and type(panel.IsShown) == "function" and panel:IsShown()
       and type(HideUIPanel) == "function" then
     pcall(HideUIPanel, panel)
   end
+end
+
+function C.OpenSettings()
+  local category = C.settingsCategory
+  if not category or type(Settings) ~= "table" or type(Settings.OpenToCategory) ~= "function" then
+    return false
+  end
+  if C.frame and C.frame:IsShown() then C.Close() end
+  local ok = pcall(Settings.OpenToCategory, category:GetID())
+  return ok
 end
 
 local function BuildSettingsPage()
@@ -2681,58 +2699,66 @@ local function BuildSettingsPage()
   intro:SetJustifyH("LEFT")
   intro:SetWordWrap(true)
 
-  local areaTitle = NewLabel(page, "GameFontNormalLarge", "区域管理", COLOR.gold)
+  local areaTitle = NewLabel(page, "GameFontNormalLarge", "使用说明", COLOR.gold)
   areaTitle:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -20)
   local areaText = NewLabel(page, "GameFontHighlight",
-    "要显示提醒，需要先在左侧新增区域并选择区域类型，再到右侧把需要监控的技能和监控类型从「不显示」拖入「显示」。完成配置后，满足条件的提醒才会显示。\n\n"
-    .. "区域支持新增、重命名和删除，可以按自己的习惯创建多个区域，分别管理不同提醒；\n\n"
-    .. "每个区域的提醒内容、图标样式、位置和显隐均可独立设置，并可在编辑模式中与暴雪原生框体一起布局。每个角色还可保存多套方案，支持复制、重命名和导入导出。\n\n"
-    .. "区域分为技能区域、追踪区域和目标区域。受暴雪原生接口限制，不同监控类型的实现方式不同，无法放在同一个区域内监控，因此需要根据要监控的内容选择对应的区域类型。", nil, 560)
+    "打开配置窗口，点击右侧标签末尾的「＋」新建区域。保存后，画面上会生成一块用于存放提醒图标的区域。\n\n"
+    .. "右侧的竖排标签是区域标签。选中区域标签后，把「不显示」列表中需要监控的图标拖到「显示」列表；满足条件的提醒图标就会在该区域显示。\n"
+    .. "技能图标支持右键菜单，可快速放入「显示」或「不显示」，也可以配置音效。\n\n"
+    .. "区域标签支持拖动排序，也支持右键菜单，可快速删除或重命名。\n\n"
+    .. "每个角色最多可保存 10 套方案。在配置窗口左下角的方案菜单中，可以新建、复制、切换、重命名、删除、导入和导出方案。\n\n"
+    .. "区域分为技能区域、追踪区域和目标区域。受暴雪原生接口限制，不同监控类型不能放在同一个区域内，请根据要监控的内容选择区域类型；类型创建后不能更改。", nil, 560)
   areaText:SetPoint("TOPLEFT", areaTitle, "BOTTOMLEFT", 0, -8)
   areaText:SetJustifyH("LEFT")
   areaText:SetWordWrap(true)
 
-  local skillTitle = NewLabel(page, "GameFontNormalLarge", "区域与技能", COLOR.gold)
-  skillTitle:SetPoint("TOPLEFT", areaText, "BOTTOMLEFT", 0, -20)
-  local skillText = NewLabel(page, "GameFontHighlight",
-    "在这里新增、重命名和删除区域，也可以直接在聊天框输入 /ding 打开配置窗口", nil, 560)
-  skillText:SetPoint("TOPLEFT", skillTitle, "BOTTOMLEFT", 0, -8)
-  skillText:SetJustifyH("LEFT")
-  skillText:SetWordWrap(true)
   local open = NewButton(page, "配置界面", 160, 28, function()
     DismissSettingsPanel()
     C.Open()
   end)
-  open:SetPoint("TOPLEFT", skillText, "BOTTOMLEFT", 0, -12)
+  open:SetPoint("TOPLEFT", areaText, "BOTTOMLEFT", 0, -20)
+  local skillText = NewLabel(page, "GameFontHighlight",
+    "在配置界面中管理区域，也可以直接在聊天框输入 /ding 打开配置窗口。", nil, 388)
+  skillText:SetPoint("LEFT", open, "RIGHT", 12, 0)
+  skillText:SetJustifyH("LEFT")
+  skillText:SetWordWrap(true)
 
-  local editTitle = NewLabel(page, "GameFontNormalLarge", "位置与图标", COLOR.gold)
-  editTitle:SetPoint("TOPLEFT", open, "BOTTOMLEFT", 0, -24)
   local editText = NewLabel(page, "GameFontHighlight",
-    "在这里配置区域的位置和显隐、图标的对齐方式、尺寸、间距。", nil, 560)
-  editText:SetPoint("TOPLEFT", editTitle, "BOTTOMLEFT", 0, -8)
-  editText:SetJustifyH("LEFT")
-  editText:SetWordWrap(true)
-  local edit = NewButton(page, "编辑模式", 140, 28, function()
+    "在编辑模式中配置区域的位置和显隐、图标的对齐方式、尺寸、间距。", nil, 388)
+  local edit = NewButton(page, "编辑模式", 160, 28, function()
     DismissSettingsPanel()
     C.EnterEditMode()
   end)
-  edit:SetPoint("TOPLEFT", editText, "BOTTOMLEFT", 0, -12)
+  edit:SetPoint("TOPLEFT", open, "BOTTOMLEFT", 0, -16)
+  editText:SetPoint("LEFT", edit, "RIGHT", 12, 0)
+  editText:SetJustifyH("LEFT")
+  editText:SetWordWrap(true)
+
+  local minimapTitle = NewLabel(page, "GameFontNormalLarge", "小地图按钮", COLOR.gold)
+  minimapTitle:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", 0, -24)
+  local minimapCheck = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+  minimapCheck:SetPoint("TOPLEFT", minimapTitle, "BOTTOMLEFT", 0, -8)
+  minimapCheck.Text:SetText("显示小地图图标")
+  minimapCheck:SetChecked(not ns.db.minimap.hide)
+  minimapCheck:SetScript("OnClick", function(self)
+    ns.Minimap.SetVisible(self:GetChecked() and true or false)
+  end)
 
   local hint = NewLabel(page, "GameFontDisableSmall",
     "快捷键：在「设置选项 → 快捷键设置 → 插件 → Ding」里为「显示/隐藏配置窗口」绑定按键。", COLOR.muted, 560)
-  hint:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", 0, -20)
+  hint:SetPoint("TOPLEFT", minimapCheck, "BOTTOMLEFT", 0, -20)
   hint:SetJustifyH("LEFT")
   hint:SetWordWrap(true)
 
   C.settingsIntro = intro
   C.settingsAreaTitle = areaTitle
   C.settingsAreaText = areaText
-  C.settingsSkillTitle = skillTitle
   C.settingsSkillText = skillText
-  C.settingsEditTitle = editTitle
   C.settingsEditText = editText
   C.settingsOpenButton = open
   C.settingsEditButton = edit
+  C.settingsMinimapTitle = minimapTitle
+  C.settingsMinimapCheck = minimapCheck
   C.settingsHint = hint
   return page
 end
@@ -2770,11 +2796,7 @@ BINDING_NAME_DING_OPEN_CONFIG = "显示/隐藏配置窗口"
 function Ding_OpenConfigFromBinding()
   local config = ns.Config
   if not config then return false end
-  if config.frame and config.frame:IsShown() then
-    config.Close()
-    return true
-  end
-  if config.Open then return config.Open() end
+  if config.Toggle then return config.Toggle() end
   return false
 end
 

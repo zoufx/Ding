@@ -47,6 +47,12 @@ check("重载：从角色存档读取两个区域", #NS.Areas.List() == 2
 check("重载：设置页重新注册且只有一个 Ding 分类",
   C._settingsRegistered == true and #SETTINGS_CATEGORIES == 1
   and #SETTINGS_ADDON_CATEGORIES == 1 and C.settingsCategory.name == "Ding")
+check("重载：小地图按钮按账号存档保持隐藏和位置",
+  NS.Minimap.IsVisible() == false and DingDB.minimap.hide == true
+  and DingDB.minimap.minimapPos == 137 and DBICON_STUB.registerCount == 1
+  and DBICON_STUB.databases.Ding == DingDB.minimap
+  and not DBICON_STUB.buttons.Ding:IsShown()
+  and C.settingsMinimapCheck:GetChecked() == false)
 check("重载：按存档建立代理和四项配置",
   E.GetProxy("area_1") and E.GetProxy("area_2")
   and #(E.library.frameSettings[E.GetProxy("area_1")] or {}) == 4

@@ -7,6 +7,9 @@
 ## SavedVariables: DingDB
 ## SavedVariablesPerCharacter: DingCharacterDB
 Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Libs\LibCustomGlow-1.0\LibCustomGlow-1.0.lua
 Libs\LibEditMode\embed.xml
 Data.lua
@@ -21,3 +24,4 @@ Native.lua
 EditMode.lua
 Transfer.lua
 Config.lua
+Minimap.lua

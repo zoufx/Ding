@@ -1,5 +1,5 @@
 -- 模拟 /reload 后 SavedVariables 里的角色级配置（配置窗口操作后的形状）。
-DingDB = { errorLog = {}, perf = {} }
+DingDB = { errorLog = {}, perf = {}, minimap = { hide = true, minimapPos = 137 } }
 DingCharacterDB = {
   nextAreaId = 6,
   areas = {

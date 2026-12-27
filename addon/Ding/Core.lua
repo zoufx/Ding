@@ -51,6 +51,8 @@ end
 local function ApplyDefaultConfig(db)
   if type(db.errorLog) ~= "table" then db.errorLog = {} end
   if type(db.perf) ~= "table" then db.perf = {} end
+  if type(db.minimap) ~= "table" then db.minimap = {} end
+  if type(db.minimap.hide) ~= "boolean" then db.minimap.hide = false end
 end
 
 function ns.GetCharacterDB()
@@ -1011,6 +1013,7 @@ local function SyncRuntimeState()
   ResetCDMCache()
   if ns.InitEditMode then ns.InitEditMode() end
   if ns.InitConfigSettings then ns.InitConfigSettings() end
+  if ns.Minimap and ns.Minimap.Init then ns.Minimap.Init() end
   ns.PerfAutoStart()
 end
 
