@@ -2738,3 +2738,53 @@ check("引导：删掉最后一个区域后 HelpTip 再次出现", HELPTIPS.acti
 C.Close()
 DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
 NS.GetCharacterDB()
+
+-- 17. 原生编辑模式高级选项：只有当前方案有区域时才显示「Ding」标题和勾选块。
+C.Close()
+DingCharacterDB = {
+  nextAreaId = 2,
+  areas = { { id = "area_1", type = "skill", name = "已有", skills = {} } },
+  areaLayout = { test = {} },
+  activeScheme = "默认", otherSchemes = {},
+}
+NS.GetCharacterDB()
+E.editing = false
+local _layoutCalls = 0
+EditModeManagerFrame.Layout = function() _layoutCalls = _layoutCalls + 1 end
+E.OnSchemesChanged()
+check("面板空方案：有区域时显示标题与勾选块",
+  E.panelTitle and E.panelTitle:IsShown() and E.panelBlock and E.panelBlock:IsShown()
+  and #E.panelChecks == 1)
+local _emptyLayoutCalls = _layoutCalls
+local _emptyOk = NS.Schemes.Create("空标题")
+check("面板空方案：新建空方案后 Ding 标题和空勾选块都不显示",
+  _emptyOk == true and NS.Schemes.GetActiveName() == "空标题" and #NS.Areas.List() == 0
+  and E.panelTitle and not E.panelTitle:IsShown()
+  and E.panelBlock and not E.panelBlock:IsShown()
+  and #E.panelChecks == 0 and advContainer.DingTitle == E.panelTitle
+  and advContainer.DingContainer == E.panelBlock and _layoutCalls > _emptyLayoutCalls,
+  string.format("ok=%s active=%s n=%s title=%s block=%s checks=%s titleRef=%s blockRef=%s layout=%s/%s",
+    tostring(_emptyOk), tostring(NS.Schemes.GetActiveName()), tostring(#NS.Areas.List()),
+    tostring(E.panelTitle and E.panelTitle:IsShown()), tostring(E.panelBlock and E.panelBlock:IsShown()),
+    tostring(E.panelChecks and #E.panelChecks), tostring(advContainer.DingTitle == E.panelTitle),
+    tostring(advContainer.DingContainer == E.panelBlock), tostring(_emptyLayoutCalls), tostring(_layoutCalls)))
+local _firstArea = assert(NS.Areas.Create("首个", "skill"))
+check("面板空方案：添加第一个区域后标题与勾选块立即显示",
+  E.panelTitle:IsShown() and E.panelBlock:IsShown()
+  and #E.panelChecks == 1 and E.panelChecks[1].id == _firstArea.id)
+NS.GetAreaLayout(NS.GetActiveLayoutName(), _firstArea.id, true).hidden = true
+E.SyncPanel()
+check("面板空方案：唯一区域被隐藏但仍在方案中，标题继续显示",
+  E.panelTitle:IsShown() and E.panelBlock:IsShown() and #E.panelChecks == 1)
+local _deleteOk = NS.Areas.Delete(_firstArea.id)
+check("面板空方案：删到 0 个区域后标题与空勾选块再次隐藏",
+  _deleteOk == true and #NS.Areas.List() == 0
+  and not E.panelTitle:IsShown() and not E.panelBlock:IsShown() and #E.panelChecks == 0)
+check("面板空方案：切回有区域的方案后标题与勾选块恢复显示",
+  NS.Schemes.Switch("默认") == true and #NS.Areas.List() == 1
+  and E.panelTitle:IsShown() and E.panelBlock:IsShown() and #E.panelChecks == 1)
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+NS.GetCharacterDB()
+E.OnSchemesChanged()
+advance(0)

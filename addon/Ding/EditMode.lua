@@ -254,6 +254,11 @@ local function BuildPanelBlock()
     checks[#checks + 1] = { frame = cb, id = area.id }
   end
 
+  -- 空方案不占位：没有区域时连「Ding」标题也不显示。
+  local hasAreas = #checks > 0
+  title:SetShown(hasAreas)
+  block:SetShown(hasAreas)
+
   adv.DingTitle, adv.DingContainer = title, block
   E.panelTitle, E.panelBlock, E.panelScroll, E.panelChecks = title, block, scroll, checks
   return block
