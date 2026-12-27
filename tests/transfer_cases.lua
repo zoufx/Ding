@@ -252,13 +252,18 @@ check("方案隔离：新方案独立 nextAreaId/区域", newArea and newArea.id
 check("方案切换：切回默认恢复原数据", S.Switch("默认") == true and S.GetActiveName() == "默认"
   and #DingCharacterDB.areas == 2 and S.GetData("团本").areas[1].name == "团本区")
 
-check("方案复制：新增不切换且深拷贝", S.Copy("默认", "默认副本") == true
-  and S.GetActiveName() == "默认" and S.Count() == 3)
+check("方案复制：复制后选中副本且深拷贝", S.Copy("默认", "默认副本") == true
+  and S.GetActiveName() == "默认副本" and S.Count() == 3)
 local copyData = S.GetData("默认副本")
-check("方案复制：副本独立", copyData.areaLayout ~= DingCharacterDB.areaLayout
-  and copyData.areaLayout.test ~= DingCharacterDB.areaLayout.test)
+local sourceData = S.GetData("默认")
+check("方案复制：副本独立", sourceData.areaLayout ~= copyData.areaLayout
+  and sourceData.areaLayout.test ~= copyData.areaLayout.test)
 copyData.areas[1].name = "改副本"
-check("方案复制：改副本不影响来源", DingCharacterDB.areas[1].name == "重要")
+check("方案复制：改副本不影响来源", sourceData.areas[1].name == "重要"
+  and DingCharacterDB.areas[1].name == "改副本")
+check("方案复制：切回后恢复原方案", S.Switch("默认") == true
+  and S.GetActiveName() == "默认" and DingCharacterDB.areas[1].name == "重要"
+  and S.GetData("默认副本").areas[1].name == "改副本")
 check("方案重命名：其他方案迁移且不丢数据", S.Rename("默认副本", "改名副本") == true
   and not S.Exists("默认副本") and S.Exists("改名副本")
   and S.GetData("改名副本").areas[1].name == "改副本")
@@ -272,13 +277,21 @@ local lastOk, lastErr = S.Delete("默认改")
 check("方案删除：最后一个方案禁止删除", lastOk == nil and lastErr == "至少保留一个方案。"
   and S.Exists("默认改") and S.Count() == 1)
 
+resetChar(sampleAreas(), sampleLayout(), 5)
+S.Create("第二")
+S.Switch("默认")
+check("方案复制：复制非当前方案后切到副本", S.Copy("第二", "第二副本") == true
+  and S.GetActiveName() == "第二副本" and S.Exists("默认") and S.Exists("第二")
+  and #S.GetData("第二副本").areas == 0)
+
 resetChar({}, {}, 1)
 check("方案上限：可达 5 个", S.Create("二") and S.Create("三") and S.Create("四") and S.Create("五")
   and S.Count() == 5)
 local overOk, overErr = S.Create("六")
 check("方案上限：第 6 个拒绝", overOk == nil and overErr == "最多 5 个方案。")
-check("方案上限：满 5 个后复制/导入拒绝",
-  select(1, S.Copy("默认", "副本")) == nil and select(1, S.AddImported("导入", {}, {}, 1)) == nil)
+check("方案上限：满 5 个后复制/导入拒绝且当前方案不变",
+  select(1, S.Copy("默认", "副本")) == nil and select(1, S.AddImported("导入", {}, {}, 1)) == nil
+  and S.GetActiveName() == "五")
 
 -- 7. 原生布局生命周期同步所有方案。
 resetChar(sampleAreas(), sampleLayout(), 5)
@@ -483,6 +496,7 @@ resetChar(sampleAreas(), sampleLayout(), 5)
 setNative({ "test", "星" })
 C.Open()
 S.Copy("默认", "副本")
+S.Switch("默认")
 C.view, C.selectedAreaId = "area", "area_1"
 C.Refresh()
 check("切换方案：切换前选中的区域是 area_1", C.view == "area" and C.selectedAreaId == "area_1"

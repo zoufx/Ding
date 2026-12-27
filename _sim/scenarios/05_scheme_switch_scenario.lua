@@ -48,6 +48,13 @@ scenario("schemes: 切换方案重建代理/预览与编辑模式数据", { bliz
   assert(ns.Sound.Get("strike", "ready") == "01_ding", "再次切回默认音效应恢复")
   assert(H.proxyPos(sim, "area_1") == defaultPos)
 
+  assert(S.Copy("默认", "默认副本") == true, "复制方案失败")
+  assert(S.GetActiveName() == "默认副本", "复制方案后应选中副本")
+  assert(ns.Sound.Get("strike", "ready") == "01_ding", "复制方案后应使用副本音效")
+  assert(#ns.Areas.List() == 4, "副本应包含默认方案区域")
+  assert(H.proxy(sim, "area_1") ~= nil, "复制方案后应重建副本代理")
+  assert(H.proxyPos(sim, "area_1") == defaultPos, "副本应继承默认方案位置")
+
   -- 新版 sim 的原生重载：按 savedState 重建客户端，而不是直接复用内存里的 Ding 表。
   assert(S.Switch("第二方案") == true)
   local saved = sim:savedState()

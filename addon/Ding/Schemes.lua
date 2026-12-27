@@ -122,7 +122,7 @@ function S.Copy(sourceName, newName)
     sounds = ns.CopyTable(source.sounds or {}),
     nextAreaId = source.nextAreaId,
   }
-  return true
+  return S.Switch(valid)
 end
 
 function S.Rename(oldName, newName)

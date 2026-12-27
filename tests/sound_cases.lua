@@ -364,16 +364,20 @@ check("方案音效：切回后恢复各自音效", S.Switch("默认") == true
   and SND.Get("strike", "ready") == "02_sword_ring"
   and SND.Get("evasion", "ready") == nil
   and S.GetData("第二").sounds["evasion:ready"] == "03_bell_ring")
-check("方案音效：复制深拷贝音效表", S.Copy("默认", "副本") == true
-  and S.GetData("副本").sounds["strike:ready"] == "02_sword_ring"
-  and S.GetData("副本").sounds ~= DingCharacterDB.sounds)
+check("方案音效：复制后选中副本且深拷贝音效表", S.Copy("默认", "副本") == true
+  and S.GetActiveName() == "副本"
+  and S.GetData("默认").sounds["strike:ready"] == "02_sword_ring"
+  and S.GetData("默认").sounds ~= DingCharacterDB.sounds)
 local copyData = S.GetData("副本")
 copyData.sounds["strike:ready"] = "04_xylophone"
-check("方案音效：修改副本不影响来源", S.GetData("默认").sounds["strike:ready"] == "02_sword_ring")
+check("方案音效：修改副本不影响来源", S.GetData("默认").sounds["strike:ready"] == "02_sword_ring"
+  and SND.Get("strike", "ready") == "04_xylophone")
 S.Rename("副本", "改名副本")
 check("方案音效：重命名保留音效", S.GetData("改名副本").sounds["strike:ready"] == "04_xylophone")
 S.Delete("改名副本")
 check("方案音效：删除方案连同其音效", not S.Exists("改名副本"))
+check("方案音效：切回原方案继续验证旧数据",
+  S.Switch("默认") == true and S.GetActiveName() == "默认")
 DingCharacterDB.sounds["strike:ready"] = "bad_sound"
 check("方案音效：旧存档/非法值按无音效清理", next(S.GetData("默认").sounds) == nil)
 

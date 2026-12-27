@@ -2591,10 +2591,23 @@ do
   C.OpenSchemeCopyDialog("默认")
   UI.modalNameBox:SetText("副本")
   click(UI.modalConfirm)
+  check("方案复制弹窗：保存成功后把副本设为当前方案", NS.Schemes.Exists("副本")
+    and NS.Schemes.GetActiveName() == "副本" and C.dialog == nil)
   C.Close()
   check("已保存提示：复制方案成功后关闭提示",
-    NS.Schemes.Exists("副本") and #UI_ERROR_MESSAGES == 1
+    NS.Schemes.Exists("副本") and NS.Schemes.GetActiveName() == "副本"
+    and #UI_ERROR_MESSAGES == 1
     and UI_ERROR_MESSAGES[1] == "Ding 配置已保存")
+
+  C.Open()
+  C.OpenSchemeCopyDialog("默认")
+  UI.modalNameBox:SetText("默认")
+  click(UI.modalConfirm)
+  check("方案复制弹窗：重名失败不切换当前方案",
+    NS.Schemes.GetActiveName() == "副本" and C.dialog and C.dialog.error == "已经有同名方案。"
+    and #UI_ERROR_MESSAGES == 1)
+  C.Close()
+  check("方案复制弹窗：重名失败后关闭窗口不增加已保存提示", #UI_ERROR_MESSAGES == 1)
 
   C.Close()
   DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
