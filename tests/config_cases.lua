@@ -3047,7 +3047,9 @@ do -- 21. 区域标签拖动排序：状态机、缓动、落点、取消与清�
   check("标签拖动：开始时标签改绝对锚点但位置不变，被拖标签抬到同列上层",
     UI.homeTab.lastPoint.relativeTo == C.frame and UI.homeTab.lastPoint.y == -28
     and sourceTab.lastPoint.relativeTo == C.frame and sourceTab.lastPoint.y == -86
-    and dragTabOf("area_4").lastPoint.y == -260 and UI.plusTab.lastPoint.y == -318
+    and dragTabOf("area_4").lastPoint.y == -260
+    and UI.plusTab.lastPoint.relativeTo == C.frame
+    and math.abs(UI.plusTab.lastPoint.y * UI.plusTab.scale - (-28 - 4 * 58 - 55 - 3 * (40 / 55))) < 0.01
     and sourceTab:GetFrameLevel() > dragTabOf("area_2"):GetFrameLevel())
   check("标签拖动：开始拖动不改数据顺序，选中页与右栏滚动位置不变",
     dragOrderIds() == "area_1,area_2,area_3,area_4" and C.selectedAreaId == "area_2"
@@ -3066,18 +3068,19 @@ do -- 21. 区域标签拖动排序：状态机、缓动、落点、取消与清�
   updateTabDrag()
   check("标签拖动：缓动到位后其余区域标签与＋落到新槽位，被拖标签跟手",
     dragTabOf("area_2").lastPoint.y == -86 and dragTabOf("area_3").lastPoint.y == -144
-    and dragTabOf("area_4").lastPoint.y == -260 and UI.plusTab.lastPoint.y == -318
+    and dragTabOf("area_4").lastPoint.y == -260
+    and math.abs(UI.plusTab.lastPoint.y * UI.plusTab.scale - (-28 - 4 * 58 - 55 - 3 * (40 / 55))) < 0.01
     and sourceTab.lastPoint.y == -202
     and dragOrderIds() == "area_1,area_2,area_3,area_4")
   sourceTab._customOnMouseUp(sourceTab, "LeftButton", true)
   check("标签拖动：拖动期间松开左键不会切页", C.selectedAreaId == "area_2")
 
-  local beforeStopSounds = #SOUNDS_PLAYED
+  local beforeDropSound = countSound(SOUNDKIT.UI_CURSOR_DROP_OBJECT)
   sourceTab:GetScript("OnDragStop")(sourceTab)
-  check("标签拖动：松手进入落位缓动并等待，不立即写数据、不叠加放下音",
+  check("标签拖动：松手进入落位缓动时播一次放下音，等待落位、不立即写数据",
     C.tabDrag ~= nil and C.tabDrag.phase == "settle" and C.tabDrag.result == "commit"
     and C.tabDrag.pos == 3 and dragOrderIds() == "area_1,area_2,area_3,area_4"
-    and #SOUNDS_PLAYED == beforeStopSounds)
+    and countSound(SOUNDKIT.UI_CURSOR_DROP_OBJECT) == beforeDropSound + 1)
   advance(0.2)
   updateTabDrag()
   check("标签拖动：缓动落位后提交新顺序并按新顺序重建标签",
@@ -3191,4 +3194,3 @@ do -- 21. 区域标签拖动排序：状态机、缓动、落点、取消与清�
   E.OnSchemesChanged()
   advance(0)
 end
-

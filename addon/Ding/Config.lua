@@ -1639,9 +1639,15 @@ do
     return TAB.TOP - slot * (TAB.SIZE + TAB.GAP)
   end
 
-  local function PlaceAtTop(tab, top)
+  -- ＋标签被 SetScale 缩小后，SetPoint 偏移也会按自身 scale 缩小；
+  -- 这里按它原来的「最后一个区域标签 BOTTOMLEFT 向下 GAP」折算真实视觉顶边。
+  local function PlusTop(count)
+    return SlotTop(count) - TAB.SIZE - TAB.GAP * TAB.PLUS_SCALE
+  end
+
+  local function PlaceAtTop(tab, top, ownScale)
     tab:ClearAllPoints()
-    tab:SetPoint("TOPLEFT", C.frame, "TOPRIGHT", 0, top)
+    tab:SetPoint("TOPLEFT", C.frame, "TOPRIGHT", 0, top / (ownScale or 1))
   end
 
   local function OrderedIdsWithSource(drag, pos)
@@ -1661,7 +1667,7 @@ do
       item.animStart, item.animDur = now, TAB.SLIDE_TIME
     end
     local plus = drag.plusItem
-    plus.fromY, plus.toY = plus.y, SlotTop(#ids + 1)
+    plus.fromY, plus.toY = plus.y, PlusTop(#ids)
     plus.animStart, plus.animDur = now, TAB.SLIDE_TIME
   end
 
@@ -1680,7 +1686,7 @@ do
         end
         if item.y ~= y then
           item.y = y
-          PlaceAtTop(item.frame, y)
+          PlaceAtTop(item.frame, y, item == drag.plusItem and TAB.PLUS_SCALE or nil)
         end
       end
     end
@@ -1738,8 +1744,8 @@ do
       item.y = SlotTop(i)
       PlaceAtTop(item.frame, item.y)
     end
-    plusItem.y = SlotTop(count + 1)
-    PlaceAtTop(plusItem.frame, plusItem.y)
+    plusItem.y = PlusTop(count)
+    PlaceAtTop(plusItem.frame, plusItem.y, TAB.PLUS_SCALE)
 
     local sourceItem = byAreaId[sourceId]
     local drag = {
@@ -1795,6 +1801,7 @@ do
   TabDrag.Stop = function()
     local drag = C.tabDrag
     if not drag or drag.phase ~= "dragging" then return end
+    PlayUISound("UI_CURSOR_DROP_OBJECT")
     local x, y = GetDragCursor()
     local host = C.frame
     local hostRight = host and host.GetRight and host:GetRight()
@@ -1805,7 +1812,7 @@ do
       local colLeft = hostRight - TAB.COLUMN_PAD_X
       local colRight = hostRight + TAB.SIZE + TAB.COLUMN_PAD_X
       local colTop = hostTop + TAB.TOP + TAB.COLUMN_PAD_Y
-      local colBottom = hostTop + SlotTop(#drag.order + 1) - TAB.SIZE * TAB.PLUS_SCALE - TAB.COLUMN_PAD_Y
+      local colBottom = hostTop + PlusTop(#drag.order) - TAB.SIZE * TAB.PLUS_SCALE - TAB.COLUMN_PAD_Y
       inside = x >= colLeft and x <= colRight and y <= colTop and y >= colBottom
     end
     local targetPos = drag.sourceIndex

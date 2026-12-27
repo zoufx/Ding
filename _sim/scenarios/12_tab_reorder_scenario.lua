@@ -19,6 +19,11 @@ scenario("config tabs: 区域标签右键菜单与拖动排序", { blizzardBefor
   sim:advance(0.05)
   local ui = C.ui
   assert(ui.tabDragMonitor and not ui.tabDragMonitor:IsShown(), "标签拖动监视器初始应隐藏")
+  local function plusTop()
+    local _, bottom, _, height = ui.plusTab:GetScaledRect()
+    return bottom + height
+  end
+  local restPlusTop = plusTop()
   local function ids()
     local out = {}
     for i, area in ipairs(ns.Areas.List()) do out[i] = area.id end
@@ -48,6 +53,8 @@ scenario("config tabs: 区域标签右键菜单与拖动排序", { blizzardBefor
   assert(C.tabDrag and C.tabDrag.phase == "dragging", "OnDragStart 没有进入拖动状态")
   assert(C.tabDrag.sourceId == "area_1" and C.tabDrag.pos == 1, "拖动源/初始落点不对")
   assert(ui.tabDragMonitor:IsShown(), "开始拖动后监视器应显示")
+  assert(math.abs(plusTop() - restPlusTop) < 0.5,
+    describe("拖动开始时＋标签被缩放后的锚点偏移抬高", plusTop(), restPlusTop))
 
   sim.mouseX, sim.mouseY = sx, slotY[3]
   sim:advance(0.05)
@@ -60,6 +67,8 @@ scenario("config tabs: 区域标签右键菜单与拖动排序", { blizzardBefor
   local _, settledY = movedTab2:GetCenter()
   assert(math.abs(settledY - slotY[1]) < 1.5,
     describe("让位后的第二个标签未到第一槽", settledY, slotY[1]))
+  assert(math.abs(plusTop() - restPlusTop) < 0.5,
+    describe("让位后＋标签位置不对", plusTop(), restPlusTop))
 
   local dragStop = assert(firstTab:GetScript("OnDragStop"), "区域标签没有 OnDragStop")
   sim:input(function() dragStop(firstTab) end)
@@ -71,6 +80,8 @@ scenario("config tabs: 区域标签右键菜单与拖动排序", { blizzardBefor
   assert(#ui.areaTabs == 4 and ui.areaTabs[1]._areaId == "area_2" and ui.areaTabs[3]._areaId == "area_1",
     "拖动后标签重建顺序不对")
   assert(C.view == "pool" and C.selectedAreaId == nil, "拖动后不应切页")
+  assert(math.abs(plusTop() - restPlusTop) < 0.5,
+    describe("提交重建后＋标签位置不对", plusTop(), restPlusTop))
 
   -- 拖到标签列外松手：取消，不写数据。
   local tabNow2 = ui.areaTabs[1]
@@ -87,4 +98,6 @@ scenario("config tabs: 区域标签右键菜单与拖动排序", { blizzardBefor
   assert(C.tabDrag == nil, "取消落位后状态未清空")
   assert(ids() == "area_2,area_3,area_1,area_4", "取消后不应改顺序: " .. ids())
   assert(not ui.tabDragMonitor:IsShown(), "取消后监视器未隐藏")
+  assert(math.abs(plusTop() - restPlusTop) < 0.5,
+    describe("取消重建后＋标签位置不对", plusTop(), restPlusTop))
 end)
