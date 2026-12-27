@@ -943,6 +943,12 @@ function ns.EditMode.OnAreaDataChanged(action, areaId)
     return
   end
 
+  if action == "reorder" then
+    ResetPanelBlock()
+    ns.EditMode.SyncPanel()
+    return
+  end
+
   if action == "replace" then
     local ids = {}
     for id in pairs(proxies) do ids[#ids + 1] = id end

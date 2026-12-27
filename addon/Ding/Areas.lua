@@ -227,4 +227,20 @@ function A.MoveSkillTo(areaId, index, targetIndex)
   return true
 end
 
+-- 把区域移动到最终列表的第 targetIndex 位（和拖动标签后的落点一致）。
+function A.MoveAreaTo(areaId, targetIndex)
+  if A.IsEditing() then return nil, "请先退出编辑模式。" end
+  local list = A.List()
+  local index, area = FindIndex(areaId)
+  if not area then return nil, "找不到这个区域。" end
+  targetIndex = math.floor(tonumber(targetIndex) or index)
+  if targetIndex < 1 then targetIndex = 1 end
+  if targetIndex > #list then targetIndex = #list end
+  if targetIndex == index then return true end
+  table.remove(list, index)
+  table.insert(list, targetIndex, area)
+  Notify("reorder", areaId)
+  return true
+end
+
 return A

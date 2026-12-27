@@ -2815,3 +2815,380 @@ DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
 NS.GetCharacterDB()
 E.OnSchemesChanged()
 advance(0)
+
+do -- 18. 区域排序数据入口：A.MoveAreaTo 只改当前方案的 areas 顺序。
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} }, activeScheme = "默认", otherSchemes = {} }
+NS.GetCharacterDB()
+E.editing = false
+E.staged = {}
+E.dirty = false
+for _, name in ipairs({ "甲", "乙", "丙", "丁" }) do
+  assert(NS.Areas.Create(name, "skill"))
+end
+local function sortedAreaIds()
+  local ids = {}
+  for i, area in ipairs(NS.Areas.List()) do ids[i] = area.id end
+  return table.concat(ids, ",")
+end
+check("区域排序：初始为创建顺序", sortedAreaIds() == "area_1,area_2,area_3,area_4")
+check("区域排序：后移一位",
+  NS.Areas.MoveAreaTo("area_1", 2) == true and sortedAreaIds() == "area_2,area_1,area_3,area_4")
+check("区域排序：前移到第一位",
+  NS.Areas.MoveAreaTo("area_4", 1) == true and sortedAreaIds() == "area_4,area_2,area_1,area_3")
+check("区域排序：targetIndex 超过上限按末位处理",
+  NS.Areas.MoveAreaTo("area_4", 99) == true and sortedAreaIds() == "area_2,area_1,area_3,area_4", sortedAreaIds())
+check("区域排序：targetIndex 小于 1 按首位处理",
+  NS.Areas.MoveAreaTo("area_4", -5) == true and sortedAreaIds() == "area_4,area_2,area_1,area_3", sortedAreaIds())
+check("区域排序：原位置不动成功且顺序不变",
+  NS.Areas.MoveAreaTo("area_2", 2) == true and sortedAreaIds() == "area_4,area_2,area_1,area_3")
+local _badMove, _badMoveErr = NS.Areas.MoveAreaTo("area_999", 1)
+check("区域排序：未知 id 拒绝", _badMove == nil and _badMoveErr == "找不到这个区域。")
+E.editing = true
+local _editMove, _editMoveErr = NS.Areas.MoveAreaTo("area_4", 2)
+E.editing = false
+check("区域排序：编辑模式中拒绝修改",
+  _editMove == nil and _editMoveErr == "请先退出编辑模式。" and sortedAreaIds() == "area_4,area_2,area_1,area_3")
+check("区域排序：非数字 targetIndex 按原位置处理",
+  NS.Areas.MoveAreaTo("area_4", "x") == true and sortedAreaIds() == "area_4,area_2,area_1,area_3")
+check("区域排序：复制方案保留顺序",
+  NS.Schemes.Copy("默认", "排序副本") == true and sortedAreaIds() == "area_4,area_2,area_1,area_3"
+  and NS.Schemes.GetActiveName() == "排序副本")
+check("区域排序：切回原方案顺序仍在",
+  NS.Schemes.Switch("默认") == true and sortedAreaIds() == "area_4,area_2,area_1,area_3")
+local _exportedOrder = assert(NS.Transfer.ExportScheme("默认"))
+local _orderPlan = assert(NS.Transfer.PlanImport(_exportedOrder))
+local _payloadIds = {}
+for i, area in ipairs(_orderPlan.payload.areas) do _payloadIds[i] = area.id end
+check("区域排序：导出/导入载荷保留区域顺序",
+  table.concat(_payloadIds, ",") == "area_4,area_2,area_1,area_3")
+check("区域排序：导入为新方案后顺序保持",
+  NS.Transfer.ApplyImport(_orderPlan, "排序导入", true) == true
+  and sortedAreaIds() == "area_4,area_2,area_1,area_3")
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+NS.GetCharacterDB()
+E.OnSchemesChanged()
+advance(0)
+end
+do -- 19. 区域标签右键菜单：仅区域标签、两项纯文字、不切页，沿用现有重命名/删除弹窗。
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} }, activeScheme = "默认", otherSchemes = {} }
+NS.GetCharacterDB()
+E.editing = false
+E.staged = {}
+E.dirty = false
+for _, name in ipairs({ "甲", "乙", "丙", "丁" }) do
+  assert(NS.Areas.Create(name, "skill"))
+end
+C.Open()
+click(areaRow("area_2"))
+check("标签右键：当前页为区域 area_2", C.view == "area" and C.selectedAreaId == "area_2")
+local _tabForMenu = areaRow("area_4")
+local _tabMenuCount = #MENU_OPENED
+_tabForMenu._customOnMouseUp(_tabForMenu, "RightButton", true)
+local _tabMenu = MENU_OPENED[#MENU_OPENED]
+check("标签右键：区域标签弹出原生上下文菜单，只有「重命名」「删除」两项纯文字",
+  #MENU_OPENED == _tabMenuCount + 1 and _tabMenu.owner == _tabForMenu
+  and #_tabMenu.root.buttons == 2
+  and _tabMenu.root.buttons[1].text == "重命名" and _tabMenu.root.buttons[2].text == "删除"
+  and #_tabMenu.root.radios == 0 and _tabMenu.root.dividers == 0)
+check("标签右键：右键不切换当前页", C.view == "area" and C.selectedAreaId == "area_2")
+local _homeMenuCount = #MENU_OPENED
+UI.homeTab._customOnMouseUp(UI.homeTab, "RightButton", true)
+UI.plusTab._customOnMouseUp(UI.plusTab, "RightButton", true)
+check("标签右键：首页和＋不弹区域菜单", #MENU_OPENED == _homeMenuCount)
+
+local _renameMenuTab = areaRow("area_4")
+_renameMenuTab._customOnMouseUp(_renameMenuTab, "RightButton", true)
+MENU_OPENED[#MENU_OPENED].root.buttons[1].callback()
+check("标签右键：重命名打开现有弹窗并作用于被点标签，不切换当前页",
+  C.dialog ~= nil and C.dialog.kind == "rename" and C.dialog.areaId == "area_4"
+  and UI.modal:IsShown() and C.selectedAreaId == "area_2")
+click(UI.modalCancel)
+check("标签右键：取消重命名不改名、不切页",
+  C.dialog == nil and NS.Areas.Find("area_4").name == "丁" and C.selectedAreaId == "area_2")
+
+local _renameTab2 = areaRow("area_4")
+_renameTab2._customOnMouseUp(_renameTab2, "RightButton", true)
+MENU_OPENED[#MENU_OPENED].root.buttons[1].callback()
+UI.modalNameBox:SetText("戊")
+click(UI.modalConfirm)
+check("标签右键：保存重命名后标签名称与字标更新、仍留在原页",
+  NS.Areas.Find("area_4").name == "戊" and C.selectedAreaId == "area_2"
+  and areaRow("area_4") ~= nil and areaRow("area_4").tooltipText == "戊"
+  and areaRow("area_4")._glyph and areaRow("area_4")._glyph:GetText() == "戊")
+
+local _deleteTab = areaRow("area_4")
+_deleteTab._customOnMouseUp(_deleteTab, "RightButton", true)
+MENU_OPENED[#MENU_OPENED].root.buttons[2].callback()
+check("标签右键：删除打开现有确认弹窗",
+  C.dialog ~= nil and C.dialog.kind == "delete" and C.dialog.areaId == "area_4" and UI.modal:IsShown())
+click(UI.modalConfirm)
+check("标签右键：删除非当前标签后留在当前页、区域与标签都移除",
+  NS.Areas.Find("area_4") == nil and #NS.Areas.List() == 3
+  and C.view == "area" and C.selectedAreaId == "area_2"
+  and areaRow("area_4") == nil and #UI.areaTabs == 3 and #UI.tabs == 5)
+
+local function deleteSelectedViaTab(id)
+  local tab = assert(areaRow(id), "缺少要删除的区域标签：" .. tostring(id))
+  tab._customOnMouseUp(tab, "RightButton", true)
+  MENU_OPENED[#MENU_OPENED].root.buttons[2].callback()
+  assert(C.dialog and C.dialog.kind == "delete")
+  click(UI.modalConfirm)
+end
+deleteSelectedViaTab("area_2")
+check("标签右键：删除当前选中区域仍沿用旧规则选中下一个区域",
+  NS.Areas.Find("area_2") == nil and C.view == "area" and C.selectedAreaId == "area_3")
+deleteSelectedViaTab("area_3")
+check("标签右键：删除选中的末尾区域时选中上一个区域", C.selectedAreaId == "area_1")
+deleteSelectedViaTab("area_1")
+check("标签右键：删除最后一个选中区域回到首页",
+  C.view == "pool" and C.selectedAreaId == nil and #UI.areaTabs == 0)
+
+local _savedMenuUtil = MenuUtil
+local _noMenuBefore = #MENU_OPENED
+MenuUtil = nil
+local _noMenuArea = assert(NS.Areas.Create("戊", "skill"))
+C.Refresh()
+local _noMenuTab = areaRow(_noMenuArea.id)
+_noMenuTab._customOnMouseUp(_noMenuTab, "RightButton", true)
+check("标签右键：MenuUtil 不可用时静默不弹菜单", #MENU_OPENED == _noMenuBefore)
+MenuUtil = _savedMenuUtil
+end
+
+do -- 20. 区域排序通知：编辑模式高级选项的 Ding 勾选行按新顺序重建，代理不动。
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} }, activeScheme = "默认", otherSchemes = {} }
+NS.GetCharacterDB()
+E.editing = false
+E.staged = {}
+E.dirty = false
+for _, name in ipairs({ "甲", "乙", "丙" }) do
+  assert(NS.Areas.Create(name, "skill"))
+end
+E.OnSchemesChanged()
+local function panelCheckIds()
+  local ids = {}
+  for i, item in ipairs(E.panelChecks or {}) do ids[i] = item.id end
+  return table.concat(ids, ",")
+end
+check("区域排序：编辑模式高级选项 Ding 勾选行初始按区域顺序",
+  panelCheckIds() == "area_1,area_2,area_3" and #E.panelChecks == 3)
+local _proxyBeforeReorder = _G["DingEdit_area_1"]
+check("区域排序：排序前存在区域代理", _proxyBeforeReorder ~= nil)
+NS.Areas.MoveAreaTo("area_3", 1)
+check("区域排序：通知后编辑模式 Ding 勾选行按新顺序重建，区域代理不重建",
+  panelCheckIds() == "area_3,area_1,area_2"
+  and E.panelTitle and E.panelTitle:IsShown() and E.panelBlock ~= nil
+  and _G["DingEdit_area_1"] == _proxyBeforeReorder)
+C.Close()
+DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+NS.GetCharacterDB()
+E.OnSchemesChanged()
+advance(0)
+end
+
+do -- 21. 区域标签拖动排序：状态机、缓动、落点、取消与清理；独立于技能图标拖动。
+  C.Close()
+  DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} }, activeScheme = "默认", otherSchemes = {} }
+  NS.GetCharacterDB()
+  E.editing = false
+  E.staged = {}
+  E.dirty = false
+  for _, name in ipairs({ "甲", "乙", "丙", "丁" }) do
+    assert(NS.Areas.Create(name, "skill"))
+  end
+  C.Open()
+  local hostTop, hostRight = 609, 446
+  C.frame._rect = { left = 16, bottom = 0, width = 430, height = 609 }
+  local function dragOrderIds()
+    local out = {}
+    for i, area in ipairs(NS.Areas.List()) do out[i] = area.id end
+    return table.concat(out, ",")
+  end
+  local function dragTabOf(id)
+    for _, tab in ipairs(UI.areaTabs or {}) do
+      if tab._areaId == id then return tab end
+    end
+  end
+  local function slotCenterY(slot)
+    return hostTop - 28 - slot * 58 - 27.5
+  end
+  local function countSound(id)
+    local n = 0
+    for _, value in ipairs(SOUNDS_PLAYED) do if value == id then n = n + 1 end end
+    return n
+  end
+  local function updateTabDrag()
+    local monitor = UI.tabDragMonitor
+    local fn = monitor and monitor:GetScript("OnUpdate")
+    if fn then fn(monitor, 0) end
+  end
+
+  check("标签拖动：隐藏的 OnUpdate 监视器已创建且未注册事件",
+    UI.tabDragMonitor ~= nil and UI.tabDragMonitor:IsShown() == false
+    and next(UI.tabDragMonitor.events) == nil)
+  click(dragTabOf("area_2"))
+  check("标签拖动：普通左键点击仍切页且不进入拖动",
+    C.view == "area" and C.selectedAreaId == "area_2" and C.tabDrag == nil)
+  UI.rightScroll:SetVerticalScroll(37)
+  check("标签拖动：先设置右栏滚动位置作为保持断言", UI.rightScroll:GetVerticalScroll() == 37)
+
+  local beforePickup = countSound(SOUNDKIT.UI_CURSOR_PICKUP_OBJECT)
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(1)
+  local sourceTab = dragTabOf("area_1")
+  sourceTab:GetScript("OnDragStart")(sourceTab)
+  check("标签拖动：OnDragStart 进入拖动状态、播一次拿起音、显示监视器",
+    C.tabDrag ~= nil and C.tabDrag.phase == "dragging"
+    and C.tabDrag.sourceId == "area_1" and C.tabDrag.pos == 1
+    and countSound(SOUNDKIT.UI_CURSOR_PICKUP_OBJECT) == beforePickup + 1
+    and UI.tabDragMonitor:IsShown() == true)
+  check("标签拖动：开始时标签改绝对锚点但位置不变，被拖标签抬到同列上层",
+    UI.homeTab.lastPoint.relativeTo == C.frame and UI.homeTab.lastPoint.y == -28
+    and sourceTab.lastPoint.relativeTo == C.frame and sourceTab.lastPoint.y == -86
+    and dragTabOf("area_4").lastPoint.y == -260 and UI.plusTab.lastPoint.y == -318
+    and sourceTab:GetFrameLevel() > dragTabOf("area_2"):GetFrameLevel())
+  check("标签拖动：开始拖动不改数据顺序，选中页与右栏滚动位置不变",
+    dragOrderIds() == "area_1,area_2,area_3,area_4" and C.selectedAreaId == "area_2"
+    and UI.rightScroll:GetVerticalScroll() == 37)
+
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(3)
+  updateTabDrag()
+  check("标签拖动：指针到第三槽后候选落点更新，数据仍未改",
+    C.tabDrag.pos == 3 and dragOrderIds() == "area_1,area_2,area_3,area_4")
+  advance(0.05)
+  updateTabDrag()
+  local midY = dragTabOf("area_2").lastPoint.y
+  check("标签拖动：越过邻位后其他标签按缓动让位，不是瞬间跳位",
+    midY > -144 and midY < -86, tostring(midY))
+  advance(0.15)
+  updateTabDrag()
+  check("标签拖动：缓动到位后其余区域标签与＋落到新槽位，被拖标签跟手",
+    dragTabOf("area_2").lastPoint.y == -86 and dragTabOf("area_3").lastPoint.y == -144
+    and dragTabOf("area_4").lastPoint.y == -260 and UI.plusTab.lastPoint.y == -318
+    and sourceTab.lastPoint.y == -202
+    and dragOrderIds() == "area_1,area_2,area_3,area_4")
+  sourceTab._customOnMouseUp(sourceTab, "LeftButton", true)
+  check("标签拖动：拖动期间松开左键不会切页", C.selectedAreaId == "area_2")
+
+  local beforeStopSounds = #SOUNDS_PLAYED
+  sourceTab:GetScript("OnDragStop")(sourceTab)
+  check("标签拖动：松手进入落位缓动并等待，不立即写数据、不叠加放下音",
+    C.tabDrag ~= nil and C.tabDrag.phase == "settle" and C.tabDrag.result == "commit"
+    and C.tabDrag.pos == 3 and dragOrderIds() == "area_1,area_2,area_3,area_4"
+    and #SOUNDS_PLAYED == beforeStopSounds)
+  advance(0.2)
+  updateTabDrag()
+  check("标签拖动：缓动落位后提交新顺序并按新顺序重建标签",
+    dragOrderIds() == "area_2,area_3,area_1,area_4" and C.tabDrag == nil
+    and UI.tabDragMonitor:IsShown() == false
+    and #UI.areaTabs == 4 and dragTabOf("area_2").checked == true
+    and C.selectedAreaId == "area_2" and UI.rightScroll:GetVerticalScroll() == 37
+    and C.changed == true)
+  check("标签拖动：提交后标签恢复常规锚点链，＋仍固定在最后",
+    UI.areaTabs[1].lastPoint.relativeTo == UI.homeTab
+    and UI.areaTabs[1].lastPoint.y == -3
+    and UI.areaTabs[4].lastPoint.relativeTo == UI.areaTabs[3]
+    and UI.plusTab.lastPoint.relativeTo == UI.areaTabs[4]
+    and UI.plusTab.lastPoint.y == -3 and UI.homeTab.lastPoint.y == -28)
+  check("标签拖动：提交后编辑模式高级选项勾选行同步新顺序",
+    E.panelChecks and #E.panelChecks == 4 and E.panelChecks[1].id == "area_2"
+    and E.panelChecks[4].id == "area_4")
+
+  -- 右键取消：拖动中右键只取消，不弹右键菜单。
+  C.changed = false
+  local menusBeforeCancel = #MENU_OPENED
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(1)
+  local cancelTab = dragTabOf("area_2")
+  cancelTab:GetScript("OnDragStart")(cancelTab)
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(4)
+  updateTabDrag()
+  check("标签拖动：右键取消前候选落点已变", C.tabDrag ~= nil and C.tabDrag.pos == 4)
+  dragTabOf("area_3")._customOnMouseUp(dragTabOf("area_3"), "RightButton", true)
+  check("标签拖动：拖动中右键转为取消、不弹右键菜单",
+    C.tabDrag ~= nil and C.tabDrag.phase == "settle" and C.tabDrag.result == "cancel"
+    and #MENU_OPENED == menusBeforeCancel)
+  advance(0.2)
+  updateTabDrag()
+  check("标签拖动：右键取消缓动回原位、不写数据、不标记改动",
+    dragOrderIds() == "area_2,area_3,area_1,area_4" and C.tabDrag == nil
+    and C.changed == false and UI.tabDragMonitor:IsShown() == false)
+
+  -- 移出标签列松手：按取消处理，不写数据。
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(1)
+  local outTab = dragTabOf("area_2")
+  outTab:GetScript("OnDragStart")(outTab)
+  CURSOR_X, CURSOR_Y = 100, slotCenterY(4)
+  updateTabDrag()
+  outTab:GetScript("OnDragStop")(outTab)
+  check("标签拖动：移出标签列松手按取消处理",
+    C.tabDrag ~= nil and C.tabDrag.phase == "settle" and C.tabDrag.result == "cancel")
+  advance(0.2)
+  updateTabDrag()
+  check("标签拖动：移出取消不改顺序、不标记改动",
+    dragOrderIds() == "area_2,area_3,area_1,area_4" and C.tabDrag == nil and C.changed == false)
+
+  -- 原位松手：取消，不写数据。
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(1)
+  local sameTab = dragTabOf("area_2")
+  sameTab:GetScript("OnDragStart")(sameTab)
+  updateTabDrag()
+  sameTab:GetScript("OnDragStop")(sameTab)
+  check("标签拖动：原位松手按取消处理",
+    C.tabDrag ~= nil and C.tabDrag.phase == "settle" and C.tabDrag.result == "cancel")
+  advance(0.2)
+  updateTabDrag()
+  check("标签拖动：原位松手不改顺序、不标记改动",
+    dragOrderIds() == "area_2,area_3,area_1,area_4" and C.tabDrag == nil and C.changed == false)
+
+  -- 拖动中 Refresh：取消拖动、按当前数据重建标签，不写数据。
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(1)
+  local refreshTab = dragTabOf("area_2")
+  refreshTab:GetScript("OnDragStart")(refreshTab)
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(4)
+  updateTabDrag()
+  C.Refresh()
+  check("标签拖动：拖动中刷新会取消拖动并重建标签",
+    C.tabDrag == nil and UI.tabDragMonitor:IsShown() == false
+    and dragOrderIds() == "area_2,area_3,area_1,area_4" and C.changed == false)
+
+  -- 拖动中关闭窗口：取消拖动、不写数据。
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(1)
+  local closeTab = dragTabOf("area_2")
+  closeTab:GetScript("OnDragStart")(closeTab)
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(4)
+  updateTabDrag()
+  C.Close()
+  check("标签拖动：拖动中关闭配置窗口会取消拖动、不写数据",
+    C.tabDrag == nil and UI.tabDragMonitor:IsShown() == false and C.frame:IsShown() == false
+    and dragOrderIds() == "area_2,area_3,area_1,area_4")
+
+  -- 只有一个区域：禁止进入拖动；普通点击仍切页。
+  DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} }, activeScheme = "默认", otherSchemes = {} }
+  NS.GetCharacterDB()
+  E.editing = false
+  E.staged = {}
+  E.dirty = false
+  assert(NS.Areas.Create("独", "skill"))
+  C.Open()
+  local loneTab = dragTabOf("area_1")
+  local beforeLoneSound = countSound(SOUNDKIT.UI_CURSOR_PICKUP_OBJECT)
+  CURSOR_X, CURSOR_Y = hostRight + 30, slotCenterY(1)
+  loneTab:GetScript("OnDragStart")(loneTab)
+  check("标签拖动：只有一个区域时不进入拖动、不播拿起音",
+    C.tabDrag == nil and countSound(SOUNDKIT.UI_CURSOR_PICKUP_OBJECT) == beforeLoneSound)
+  local beforeLoneMenu = #MENU_OPENED
+  loneTab._customOnMouseUp(loneTab, "LeftButton", true)
+  check("标签拖动：单区域普通左键仍切页、不进入拖动",
+    C.view == "area" and C.selectedAreaId == "area_1" and C.tabDrag == nil
+    and #MENU_OPENED == beforeLoneMenu)
+
+  C.Close()
+  C.frame._rect = nil
+  DingCharacterDB = { nextAreaId = 1, areas = {}, areaLayout = { test = {} } }
+  NS.GetCharacterDB()
+  E.OnSchemesChanged()
+  advance(0)
+end
+

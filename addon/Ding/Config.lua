@@ -79,6 +79,12 @@ local TAB_GLYPH_OFFSETS = {
   ["重"] = { -2, 0 },
 }
 local TAB_GLYPH_OFFSET_DEFAULT = { -2, 0 }
+-- 右侧竖排标签的几何与拖动参数：建标签、拖动落点、列范围和缓动共用这一份。
+local TAB = {
+  SIZE = 55, GAP = 3, TOP = -28,
+  PLUS_SCALE = 40 / 55, SLIDE_TIME = 0.15,
+  COLUMN_PAD_X = 12, COLUMN_PAD_Y = 8, RAISED_LEVEL = 10,
+}
 local DELETE_ICON_SIZE = 20
 local RENAME_ICON_SIZE = 24
 local ACTION_ICON_GAP = 4
@@ -459,6 +465,7 @@ C.view = "pool"
 C.selectedAreaId = nil
 C.changed = false
 C.drag = nil
+C.tabDrag = nil
 C.collapsed = {}
 C.poolCollapsed = {}
 
@@ -1468,7 +1475,10 @@ local function ShowPlusHint(plus)
   }, plus)
 end
 
+local TabDrag = {}
+
 local function ClearTabs()
+  TabDrag.Drop()
   HidePlusHint()
   for _, tab in ipairs(ui.tabs or {}) do
     tab:Hide()
@@ -1478,14 +1488,49 @@ local function ClearTabs()
   C.tabGlyphTexts = {}
 end
 
-local function BindSideTab(tab, handler)
+local function BindSideTab(tab, handler, rightHandler)
+  local function HandleMouseUp(self, button, upInside)
+    if button == "LeftButton" then
+      if upInside == false or C.tabDrag then return end
+      handler(self)
+    elseif button == "RightButton" then
+      if upInside == false then return end
+      if C.tabDrag then
+        TabDrag.Cancel()
+        return
+      end
+      if rightHandler then rightHandler(self) end
+    end
+  end
   if type(tab.SetCustomOnMouseUpHandler) == "function" then
-    tab:SetCustomOnMouseUpHandler(function(self, button, upInside)
-      if button == "LeftButton" and upInside ~= false then handler(self) end
-    end)
+    tab:SetCustomOnMouseUpHandler(HandleMouseUp)
   else
     tab:SetScript("OnMouseUp", function(self, button)
-      if button == "LeftButton" and not tab._dingDisabled then handler(self) end
+      if button == "LeftButton" and tab._dingDisabled then return end
+      HandleMouseUp(self, button, true)
+    end)
+  end
+end
+
+local function OpenAreaTabMenu(tab)
+  if type(MenuUtil) ~= "table" or type(MenuUtil.CreateContextMenu) ~= "function" then return end
+  local areaId = tab and tab._areaId
+  if not areaId then return end
+  HideTooltip()
+  MenuUtil.CreateContextMenu(tab, function(_, rootDescription)
+    rootDescription:CreateButton("重命名", function()
+      if A.Find(areaId) then OpenRenameDialog(areaId) end
+    end)
+    rootDescription:CreateButton("删除", function()
+      if A.Find(areaId) then OpenDeleteDialog(areaId) end
+    end)
+  end)
+end
+
+local function MaskTabTooltip(tab)
+  if tab and tab.HookScript then
+    tab:HookScript("OnEnter", function()
+      if C.tabDrag then HideTooltip() end
     end)
   end
 end
@@ -1499,11 +1544,11 @@ local function UpdateSideTabs()
 
   local function NewTab(index)
     local tab = CreateFrame("Frame", nil, frame, "LargeSideTabButtonTemplate")
-    tab:SetSize(55, 55)
+    tab:SetSize(TAB.SIZE, TAB.SIZE)
     if previous then
-      tab:SetPoint("TOP", previous, "BOTTOM", 0, -3)
+      tab:SetPoint("TOP", previous, "BOTTOM", 0, -TAB.GAP)
     else
-      tab:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, -28)
+      tab:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, TAB.TOP)
     end
     previous = tab
     tabs[index] = tab
@@ -1514,6 +1559,7 @@ local function UpdateSideTabs()
   SetClassIcon(home.Icon, classToken, 32)
   home.tooltipText = "首页"
   BindSideTab(home, function() SelectView("pool") end)
+  MaskTabTooltip(home)
   home:SetChecked(C.view == "pool")
   ui.homeTab = home
 
@@ -1547,16 +1593,22 @@ local function UpdateSideTabs()
     areaTabs[#areaTabs + 1] = tab
     BindSideTab(tab, function()
       if A.Find(area.id) then SelectView("area", area.id) end
+    end, function()
+      OpenAreaTabMenu(tab)
     end)
+    MaskTabTooltip(tab)
+    tab:RegisterForDrag("LeftButton")
+    tab:SetScript("OnDragStart", function(self) TabDrag.Start(self) end)
+    tab:SetScript("OnDragStop", function() TabDrag.Stop() end)
     tab:SetChecked(C.view == "area" and C.selectedAreaId == area.id)
   end
 
   local lastTab = previous
   local plus = NewTab(2 + areaCount)
   -- 同款模板的边框是固定 55×60 贴图，SetSize 只会改命中区；整体 SetScale 才会连同图标等比缩小。
-  plus:SetScale(40 / 55)
+  plus:SetScale(TAB.PLUS_SCALE)
   plus:ClearAllPoints()
-  plus:SetPoint("TOPLEFT", lastTab, "BOTTOMLEFT", 0, -3)
+  plus:SetPoint("TOPLEFT", lastTab, "BOTTOMLEFT", 0, -TAB.GAP)
   plus:SetChecked(false) -- 模板的 SelectedTexture 默认可见；＋不是标签页，始终取消选中。
   ui.plusTab = plus
   ui.areaTabs = areaTabs
@@ -1575,8 +1627,203 @@ local function UpdateSideTabs()
       OpenCreateDialog()
     end)
   end
+  MaskTabTooltip(plus)
   if areaCount == 0 and C.frame:IsShown() and not ui.plusHintAcknowledged then
     ShowPlusHint(plus)
+  end
+end
+
+-- 区域标签拖动排序与缓动：独立于技能图标的 C.drag / ui.dragMonitor。
+do
+  local function SlotTop(slot)
+    return TAB.TOP - slot * (TAB.SIZE + TAB.GAP)
+  end
+
+  local function PlaceAtTop(tab, top)
+    tab:ClearAllPoints()
+    tab:SetPoint("TOPLEFT", C.frame, "TOPRIGHT", 0, top)
+  end
+
+  local function OrderedIdsWithSource(drag, pos)
+    local ids = {}
+    for _, id in ipairs(drag.order) do
+      if id ~= drag.sourceId then ids[#ids + 1] = id end
+    end
+    table.insert(ids, pos, drag.sourceId)
+    return ids
+  end
+
+  local function SetTargets(drag, pos, now)
+    local ids = OrderedIdsWithSource(drag, pos)
+    for i, id in ipairs(ids) do
+      local item = drag.byAreaId[id]
+      item.fromY, item.toY = item.y, SlotTop(i)
+      item.animStart, item.animDur = now, TAB.SLIDE_TIME
+    end
+    local plus = drag.plusItem
+    plus.fromY, plus.toY = plus.y, SlotTop(#ids + 1)
+    plus.animStart, plus.animDur = now, TAB.SLIDE_TIME
+  end
+
+  local function Advance(drag, now)
+    for _, item in ipairs(drag.items) do
+      if item.toY and (drag.phase ~= "dragging" or item ~= drag.sourceItem) then
+        local t = 1
+        if item.animDur and item.animDur > 0 then t = (now - item.animStart) / item.animDur end
+        local y
+        if t <= 0 then
+          y = item.fromY
+        elseif t >= 1 then
+          y = item.toY
+        else
+          y = item.fromY + (item.toY - item.fromY) * (1 - (1 - t) ^ 3)
+        end
+        if item.y ~= y then
+          item.y = y
+          PlaceAtTop(item.frame, y)
+        end
+      end
+    end
+  end
+
+  -- 被拖标签中心离哪个区域槽位中心最近，就落在那个位置。
+  local function NearestSlot(drag, centerY)
+    local pos, bestDistance = drag.pos, math.huge
+    for i = 1, #drag.order do
+      local distance = math.abs(centerY - (SlotTop(i) - TAB.SIZE / 2))
+      if distance < bestDistance then pos, bestDistance = i, distance end
+    end
+    return pos
+  end
+
+  local function BeginSettle(drag, targetPos, now)
+    drag.pos = targetPos
+    drag.phase = "settle"
+    drag.result = targetPos ~= drag.sourceIndex and "commit" or "cancel"
+    drag.settleStart = now
+    SetTargets(drag, targetPos, now)
+  end
+
+  TabDrag.Start = function(sourceTab)
+    if C.tabDrag or C.drag or not C.frame then return end
+    local sourceId = sourceTab and sourceTab._areaId
+    if type(sourceId) ~= "string" then return end
+    local plusTab = ui.plusTab
+    if not plusTab then return end
+    local order, items, byAreaId = {}, {}, {}
+    local function AddItem(frame)
+      local item = { frame = frame, y = 0 }
+      items[#items + 1] = item
+      return item
+    end
+    for _, tab in ipairs(ui.areaTabs or {}) do
+      local id = tab._areaId
+      if type(id) ~= "string" then return end
+      order[#order + 1] = id
+      byAreaId[id] = AddItem(tab)
+    end
+    local plusItem = AddItem(plusTab)
+    local count = #order
+    local sourceIndex
+    for i, id in ipairs(order) do
+      if id == sourceId then sourceIndex = i; break end
+    end
+    if count < 2 or not sourceIndex then return end
+    local _, cursorY = GetDragCursor()
+    local hostTop = C.frame.GetTop and C.frame:GetTop()
+    if type(cursorY) ~= "number" or type(hostTop) ~= "number" then return end
+
+    for i, id in ipairs(order) do
+      local item = byAreaId[id]
+      item.y = SlotTop(i)
+      PlaceAtTop(item.frame, item.y)
+    end
+    plusItem.y = SlotTop(count + 1)
+    PlaceAtTop(plusItem.frame, plusItem.y)
+
+    local sourceItem = byAreaId[sourceId]
+    local drag = {
+      phase = "dragging", order = order, items = items, byAreaId = byAreaId,
+      plusItem = plusItem, sourceItem = sourceItem,
+      sourceId = sourceId, sourceIndex = sourceIndex, pos = sourceIndex,
+      grabOffset = cursorY - (hostTop + sourceItem.y),
+    }
+    C.tabDrag = drag
+    local hostLevel = C.frame.GetFrameLevel and C.frame:GetFrameLevel() or 1
+    sourceTab:SetFrameLevel(hostLevel + TAB.RAISED_LEVEL)
+    HideTooltip()
+    PlayUISound("UI_CURSOR_PICKUP_OBJECT")
+    if ui.tabDragMonitor then ui.tabDragMonitor:Show() end
+  end
+
+  TabDrag.Update = function()
+    local drag = C.tabDrag
+    if not drag then return end
+    local now = GetTime()
+    if drag.phase == "dragging" then
+      local _, cursorY = GetDragCursor()
+      local hostTop = C.frame and C.frame:GetTop()
+      if type(cursorY) == "number" and type(hostTop) == "number" then
+        local source = drag.sourceItem
+        source.y = cursorY - hostTop - drag.grabOffset
+        PlaceAtTop(source.frame, source.y)
+        local pos = NearestSlot(drag, source.y - TAB.SIZE / 2)
+        if pos ~= drag.pos then
+          drag.pos = pos
+          SetTargets(drag, pos, now)
+        end
+      end
+    end
+    Advance(drag, now)
+    if drag.phase == "settle" and now - drag.settleStart >= TAB.SLIDE_TIME then
+      local result = drag.result
+      local sourceId, targetPos = drag.sourceId, drag.pos
+      TabDrag.Drop()
+      if result == "commit" then
+        local ok, err = A.MoveAreaTo(sourceId, targetPos)
+        if not ok then
+          if err then C.ShowTransientError(err) end
+          PlayUISound("COOLDOWN_LAYOUT_MANAGER_PLACEMENT_ERROR")
+        else
+          MarkConfigChanged()
+        end
+      end
+      if C.frame and C.frame:IsShown() then UpdateSideTabs() end
+    end
+  end
+
+  TabDrag.Stop = function()
+    local drag = C.tabDrag
+    if not drag or drag.phase ~= "dragging" then return end
+    local x, y = GetDragCursor()
+    local host = C.frame
+    local hostRight = host and host.GetRight and host:GetRight()
+    local hostTop = host and host.GetTop and host:GetTop()
+    local inside = false
+    if type(x) == "number" and type(y) == "number"
+        and type(hostRight) == "number" and type(hostTop) == "number" then
+      local colLeft = hostRight - TAB.COLUMN_PAD_X
+      local colRight = hostRight + TAB.SIZE + TAB.COLUMN_PAD_X
+      local colTop = hostTop + TAB.TOP + TAB.COLUMN_PAD_Y
+      local colBottom = hostTop + SlotTop(#drag.order + 1) - TAB.SIZE * TAB.PLUS_SCALE - TAB.COLUMN_PAD_Y
+      inside = x >= colLeft and x <= colRight and y <= colTop and y >= colBottom
+    end
+    local targetPos = drag.sourceIndex
+    if inside then
+      targetPos = NearestSlot(drag, y - hostTop - drag.grabOffset - TAB.SIZE / 2)
+    end
+    BeginSettle(drag, targetPos, GetTime())
+  end
+
+  TabDrag.Cancel = function()
+    local drag = C.tabDrag
+    if not drag or drag.phase ~= "dragging" then return end
+    BeginSettle(drag, drag.sourceIndex, GetTime())
+  end
+
+  TabDrag.Drop = function()
+    C.tabDrag = nil
+    if ui.tabDragMonitor then ui.tabDragMonitor:Hide() end
   end
 end
 
@@ -1768,14 +2015,17 @@ local function BuildDeleteDialog()
     for i, item in ipairs(before) do if item.id == d.areaId then index = i; break end end
     local previousArea = index and before[index - 1] or nil
     local followingArea = index and before[index + 1] or nil
+    local selectedBefore = C.view == "area" and C.selectedAreaId == d.areaId
     local ok, err = A.Delete(d.areaId)
     if not ok then d.error = err; BuildModal(); return end
     MarkConfigChanged()
-    local nextArea = followingArea or previousArea
-    if nextArea and A.Find(nextArea.id) then
-      C.view, C.selectedAreaId = "area", nextArea.id
-    else
-      C.view, C.selectedAreaId = "pool", nil
+    if selectedBefore then
+      local nextArea = followingArea or previousArea
+      if nextArea and A.Find(nextArea.id) then
+        C.view, C.selectedAreaId = "area", nextArea.id
+      else
+        C.view, C.selectedAreaId = "pool", nil
+      end
     end
     CloseDialog()
     Refresh()
@@ -2536,6 +2786,7 @@ local function EnsureFrame()
   f:SetScript("OnHide", function()
     PlayUISound("UI_CLASS_TALENT_CLOSE_WINDOW")
     ClearDrag()
+    TabDrag.Drop()
     CloseDialog()
     HideTooltip()
     HidePlusHint()
@@ -2594,6 +2845,14 @@ local function EnsureFrame()
     if event == "GLOBAL_MOUSE_UP" then HandleGlobalMouseUp(button) end
   end)
   ui.dragMonitor = dragMonitor
+
+  -- 只在区域标签拖动/缓动期间显示；不注册事件，结束立即卸载。
+  local tabDragMonitor = CreateFrame("Frame", nil, f)
+  tabDragMonitor:Hide()
+  tabDragMonitor:SetScript("OnUpdate", function()
+    if C.tabDrag then TabDrag.Update() end
+  end)
+  ui.tabDragMonitor = tabDragMonitor
 
   local modal = CreateFrame("Frame", nil, f)
   modal:SetAllPoints(f)
@@ -2655,6 +2914,7 @@ end
 
 function C.Close()
   ClearDrag()
+  TabDrag.Drop()
   CloseDialog()
   StopConfigPreview()
   if C.frame then C.frame:Hide() end
