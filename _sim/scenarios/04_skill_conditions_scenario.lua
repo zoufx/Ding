@@ -172,18 +172,18 @@ scenario("skills: 刺击/死亡印记/绞喉/割裂/切割条件及连击点事�
   ns.ResetCDMCache()
   for _, cp in ipairs({ 0, 1, 2, 3 }) do
     comboPoints = cp
-    expect("绞喉缺失：" .. cp .. " 连击点且目标无绞喉时显示", "garrote:missing")
+    expect("绞喉空缺：" .. cp .. " 连击点且目标无绞喉时显示", "garrote:missing")
   end
   for _, cp in ipairs({ 4, 5 }) do
     comboPoints = cp
-    expect("绞喉缺失：" .. cp .. " 连击点时隐藏（与预谋一致 <=3）", "")
+    expect("绞喉空缺：" .. cp .. " 连击点时隐藏（与预谋一致 <=3）", "")
   end
   comboPoints = 2
   comboPointsSecret = true
-  expect("绞喉缺失：连击点 secret 时隐藏", "")
+  expect("绞喉空缺：连击点 secret 时隐藏", "")
   comboPointsSecret = false
   comboPoints = 3
-  expect("3 连击点：死亡印记不就绪，绞喉缺失提醒", "garrote:missing")
+  expect("3 连击点：死亡印记不就绪，绞喉空缺提醒", "garrote:missing")
   comboPoints = 4
   expect("4 连击点且无绞喉：绞喉与死亡印记都不显示", "")
   setFrameActive(garroteFrame, true)
@@ -307,12 +307,12 @@ scenario("skills: 刺击/死亡印记/绞喉/割裂/切割条件及连击点事�
   local garroteSkill = ns.GetSkill("garrote")
   comboPoints = 3
   assert(ns.IsSkillModeVisible(garroteSkill, "missing", garroteSkill.modes.missing) == true,
-    "绞喉缺失：3 连击点且目标无绞喉时显示")
+    "绞喉空缺：3 连击点且目标无绞喉时显示")
   comboPoints = 4
   assert(ns.IsSkillModeVisible(garroteSkill, "missing", garroteSkill.modes.missing) == false,
-    "绞喉缺失：4 连击点且目标无绞喉时隐藏")
+    "绞喉空缺：4 连击点且目标无绞喉时隐藏")
 
-  -- 切割：缺失模式，连击点 >=1，不再受场景门槛影响，CDM 读自身光环状态。
+  -- 切割：空缺模式，连击点 >=1，不再受场景门槛影响，CDM 读自身光环状态。
   local sliceSkill = ns.GetSkill("slice_and_dice")
   local function sliceMissing()
     return ns.IsSkillModeVisible(sliceSkill, "missing", sliceSkill.modes.missing)

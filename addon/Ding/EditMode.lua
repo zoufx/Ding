@@ -627,7 +627,7 @@ BuildPreview = function(proxy, id)
     overlay:SetPoint("TOPLEFT", texture, "TOPLEFT", -PREVIEW_ICON_OVERLAY_INSET, PREVIEW_ICON_OVERLAY_INSET - 1)
     overlay:SetPoint("BOTTOMRIGHT", texture, "BOTTOMRIGHT", PREVIEW_ICON_OVERLAY_INSET, -(PREVIEW_ICON_OVERLAY_INSET - 1))
     if area.type == ns.AreaType.SKILL and entry.mode ~= ns.Mode.COOLDOWN then
-      -- 就绪/缺失：与真实自绘图标相同的 ProcGlow。
+      -- 就绪/空缺：与真实自绘图标相同的 ProcGlow。
       local host = CreateFrame("Frame", nil, preview)
       host:SetSize(icon, icon)
       if rightAligned then

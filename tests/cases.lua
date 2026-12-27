@@ -200,7 +200,7 @@ check("枚举：ModeDefs 顺序/标签派生 Mode 常量，旧顺序表已删除
   and #NS.ModeDefs == 5
   and NS.ModeDefs[1].key == "READY" and NS.ModeDefs[1].value == "ready" and NS.ModeDefs[1].label == "就绪"
   and NS.ModeDefs[2].key == "COOLDOWN" and NS.ModeDefs[2].value == "cooldown" and NS.ModeDefs[2].label == "冷却"
-  and NS.ModeDefs[3].key == "MISSING" and NS.ModeDefs[3].value == "missing" and NS.ModeDefs[3].label == "缺失"
+  and NS.ModeDefs[3].key == "MISSING" and NS.ModeDefs[3].value == "missing" and NS.ModeDefs[3].label == "空缺"
   and NS.ModeDefs[4].key == "SELF_BUFF" and NS.ModeDefs[4].value == "selfbuff" and NS.ModeDefs[4].label == "追踪"
   and NS.ModeDefs[5].key == "TARGET_DEBUFF" and NS.ModeDefs[5].value == "targetdebuff" and NS.ModeDefs[5].label == "目标"
   and NS.typeOrder == nil and NS.modeOrder == nil)
@@ -271,13 +271,13 @@ check("运行：有连击点需求时 UNIT_POWER_FREQUENT 仅注册 player 的�
 check("死亡印记：有就绪模式，没有冷却模式",
   NS.GetSkill("death_mark").modes.ready ~= nil
   and NS.GetSkill("death_mark").modes.cooldown == nil)
-check("监控类型：绞喉、割裂只有缺失模式，没有就绪模式",
+check("监控类型：绞喉、割裂只有空缺模式，没有就绪模式",
   NS.GetSkill("garrote").modes.ready == nil and NS.GetSkill("garrote").modes.missing ~= nil
   and NS.GetSkill("rupture").modes.ready == nil and NS.GetSkill("rupture").modes.missing ~= nil)
 local garroteMissing = NS.GetSkill("garrote").modes.missing
 local ruptureMissing = NS.GetSkill("rupture").modes.missing
 local sliceMissingRule = NS.GetSkill("slice_and_dice").modes.missing
-check("配置：缺失模式显式声明 combat/needTarget/usable，没有旧字段",
+check("配置：空缺模式显式声明 combat/needTarget/usable，没有旧字段",
   garroteMissing.combat == "combat" and garroteMissing.needTarget == "enemy"
   and garroteMissing.usable == true and garroteMissing.attackableTarget == nil
   and garroteMissing.special == "garrote_missing"
@@ -903,13 +903,13 @@ setGarroteUnit("target")
 setGarroteActive(false, true)
 NS.ResetCDMCache()
 
--- 缺失模式不考虑 GCD，也不检查技能冷却。
+-- 空缺模式不考虑 GCD，也不检查技能冷却。
 GCD_ON[11289] = true
 CD_READY = false
 SPELL_USABLE[11289] = true
 fire("SPELL_UPDATE_COOLDOWN")
 advance(0.1)
-check("绞喉缺失：GCD 中仍显示、不检查技能冷却",
+check("绞喉空缺：GCD 中仍显示、不检查技能冷却",
   NS.IsSkillModeVisible(garrote, "missing", garrote.modes.missing) == true)
 GCD_ON[11289] = nil
 
@@ -982,7 +982,7 @@ check("割裂：团队首领仍按技能条件显示",
 TARGET_CLASSIFICATION, TARGET_IS_BOSS, TARGET_LEVEL = "normal", false, 60
 IN_GROUP, IN_RAID = false, false
 
--- 割裂缺失同样不考虑 GCD，也不检查技能冷却。
+-- 割裂空缺同样不考虑 GCD，也不检查技能冷却。
 resetState()
 setLearned({ 11275 }, true)
 IN_COMBAT = true
@@ -995,11 +995,11 @@ NS.ResetCDMCache()
 GCD_ON[11275] = true
 fire("SPELL_UPDATE_COOLDOWN")
 advance(0.1)
-check("割裂缺失：GCD 中仍显示、不检查技能冷却",
+check("割裂空缺：GCD 中仍显示、不检查技能冷却",
   NS.IsSkillModeVisible(rupture, "missing", rupture.modes.missing) == true)
 GCD_ON[11275] = nil
 
--- 毒药缺失仍不影响它的既有规则：不要求 GCD 或客户端可用。
+-- 毒药空缺仍不影响它的既有规则：不要求 GCD 或客户端可用。
 resetState()
 setLearned({ 2842 }, true)
 setUnit("target", "GUID-POISON-GCD", "P")
@@ -1011,15 +1011,15 @@ GCD_ON[2842] = true
 SPELL_USABLE[2842] = false
 fire("SPELL_UPDATE_COOLDOWN")
 advance(0.1)
-check("毒药缺失：不受 GCD 与客户端可用性影响",
+check("毒药空缺：不受 GCD 与客户端可用性影响",
   contains(visibleSkills("area_2"), "poison") == true)
-check("毒药缺失：不订阅冷却与可用性高频事件",
+check("毒药空缺：不订阅冷却与可用性高频事件",
   NS.Runtime.channels.cooldown_update.registered == false
   and NS.Runtime.channels.cooldown_actionbar.registered == false
   and NS.Runtime.channels.usable_spell.registered == false
   and NS.Runtime.channels.usable_actionbar.registered == false)
 
--- 9c3. 切割：缺失模式，显式要求战斗中/目标/可用，连击点 >=1（场景分类/组队状态不影响显示）。
+-- 9c3. 切割：空缺模式，显式要求战斗中/目标/可用，连击点 >=1（场景分类/组队状态不影响显示）。
 resetState()
 setLearned({ 5171 }, true)
 IN_COMBAT = true
@@ -1033,7 +1033,7 @@ local slice = NS.GetSkill("slice_and_dice")
 local function sliceMissing()
   return NS.IsSkillModeVisible(slice, "missing", slice.modes.missing)
 end
-check("切割：规则只有缺失模式，法术 5171/6774",
+check("切割：规则只有空缺模式，法术 5171/6774",
   slice.modes.ready == nil and slice.modes.missing ~= nil
   and #slice.spells == 2 and slice.spells[1] == 5171 and slice.spells[2] == 6774)
 check("切割：1 连击点且无切割时显示", sliceMissing() == true)
@@ -1518,7 +1518,7 @@ check("EditMode：就绪技能预览发光（同运行时 ProcGlow 参数）、�
 local p2Glows = p2.preview._glowHosts or {}
 local p2Cooldowns = p2.preview._cooldownFrames or {}
 local p2PremedCd = previewEffectFor(p2Cooldowns, "premeditation")
-check("EditMode：技能区「冷却」预览加冷却刷/倒计时，「缺失」毒药仍发光",
+check("EditMode：技能区「冷却」预览加冷却刷/倒计时，「空缺」毒药仍发光",
   #p2Cooldowns == 4 and #p2Glows == 1
   and previewEffectFor(p2Glows, "poison") ~= nil
   and previewEffectFor(p2Cooldowns, "cold_blood") ~= nil
@@ -2204,7 +2204,7 @@ do
   check("圣骑士：正义之怒静态数据与防护分组",
     skill ~= nil and skill.id == "righteous_fury" and skill.name == "正义之怒"
     and skill.group == 11541 and skill.order == 3 and modeCount == 1 and spellsOk)
-  check("圣骑士：正义之怒缺失条件",
+  check("圣骑士：正义之怒空缺条件",
     mode ~= nil and mode.combat == "all" and mode.needTarget == "enemy"
     and mode.usable == false and mode.special == "righteous_fury_missing"
     and mode.description == "目标可攻击，自身没有正义之怒时显示"
@@ -2215,7 +2215,7 @@ do
     and cdmDef.unit == "player" and type(cdmDef.ids) == "table"
     and #cdmDef.ids == 1 and cdmDef.ids[1] == 25780)
   local condition = paladin and paladin.conditions and paladin.conditions.righteous_fury_missing
-  check("圣骑士：正义之怒缺失声明",
+  check("圣骑士：正义之怒空缺声明",
     condition ~= nil and type(condition.cdm) == "table" and #condition.cdm == 1
     and condition.cdm[1].name == "righteous_fury" and condition.cdm[1].present == false)
 
@@ -2304,14 +2304,14 @@ do
     and skill.group == "general" and skill.order == 4 and skill.texture == 135995
     and skill.learnedSpell == nil and modeCount == 1
     and sameList(skill.spells, expected))
-  check("祝福：只在非战斗、敌方目标下缺失提醒",
+  check("祝福：只在非战斗、敌方目标下空缺提醒",
     mode ~= nil and mode.combat == "out" and mode.needTarget == "enemy"
     and mode.usable == false and mode.special == "blessings_missing"
     and mode.description == "非战斗，目标可攻击，自身没有力量祝福、王者祝福、智慧祝福时显示"
     and mode.cdmWarning == nil)
   local condition = paladin and paladin.conditions and paladin.conditions.blessings_missing
   local auraCheck = condition and condition.auras and condition.auras[1]
-  check("祝福：缺失声明为 player 的 19 个法术都不存在",
+  check("祝福：空缺声明为 player 的 19 个法术都不存在",
     auraCheck ~= nil and auraCheck.unit == "player" and auraCheck.present == false
     and sameList(auraCheck.ids, expected))
   check("祝福：不依赖 CDM",
@@ -2431,7 +2431,7 @@ do
     and skill.group == "general" and skill.order == 5 and skill.texture == 1030100
     and skill.learnedSpell == nil and modeCount == 1
     and sameList(skill.spells, expected))
-  check("圣印：只在缺失模式、目标可攻击时提醒",
+  check("圣印：只在空缺模式、目标可攻击时提醒",
     mode ~= nil and mode.combat == "all" and mode.needTarget == "enemy"
     and mode.usable == false and mode.special == "seals_missing"
     and mode.description == "目标可攻击，自身没有圣印时显示"
@@ -2442,7 +2442,7 @@ do
     and cdmDef.unit == "player" and type(cdmDef.ids) == "table"
     and #cdmDef.ids == 1 and cdmDef.ids[1] == 1323522)
   local condition = paladin and paladin.conditions and paladin.conditions.seals_missing
-  check("圣印：缺失声明为 CDM 圣印条目明确不存在",
+  check("圣印：空缺声明为 CDM 圣印条目明确不存在",
     condition ~= nil and type(condition.cdm) == "table" and #condition.cdm == 1
     and condition.cdm[1].name == "seals" and condition.cdm[1].present == false
     and condition.auras == nil)
@@ -2504,7 +2504,7 @@ do
   check("圣印：target 单位不算自身存在", visible() == true)
   sealFrame.auraDataUnit = nil
   NS.ResetCDMCache()
-  check("圣印：auraDataUnit 清空后恢复缺失", visible() == true)
+  check("圣印：auraDataUnit 清空后恢复空缺提醒", visible() == true)
   for i, frame in ipairs(BuffIconCooldownViewer.itemFramePool.items) do
     if frame == sealFrame then
       table.remove(BuffIconCooldownViewer.itemFramePool.items, i)
@@ -2525,7 +2525,7 @@ do
   check("圣印：命中 category 0 条目时同样按 auraDataUnit 判存在", visible() == false)
   essentialFrame.auraDataUnit = nil
   NS.ResetCDMCache()
-  check("圣印：category 0 条目无自身光环时显示缺失", visible() == true)
+  check("圣印：category 0 条目无自身光环时显示空缺提醒", visible() == true)
   for i, frame in ipairs(EssentialCooldownViewer.itemFramePool.items) do
     if frame == essentialFrame then
       table.remove(EssentialCooldownViewer.itemFramePool.items, i)

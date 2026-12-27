@@ -182,7 +182,7 @@ R:Reconcile({ allowPoisonCheck = false, forceDraw = true })
 check("运行：切割挂 player 光环通道而不挂 target 光环通道",
   isRegistered("target") and isRegistered("aura_player") and not isRegistered("aura_target"))
 local sliceNow = visibleSkills("area_rt_slice")
-check("运行：切割缺失按配置显示", #sliceNow == 1 and sliceNow[1] == "slice_and_dice")
+check("运行：切割空缺按配置显示", #sliceNow == 1 and sliceNow[1] == "slice_and_dice")
 setSliceAndDiceActive(true, true)
 fire("UNIT_AURA", "player", nil, nil)
 advance(0.1)

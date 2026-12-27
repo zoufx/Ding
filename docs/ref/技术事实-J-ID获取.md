@@ -133,4 +133,4 @@ SkillLineAbility(SkillLine = 40，Poisons)
 - 开发期工具：[`tools/ids.py`](../../tools/ids.py)，不进入插件运行时，不联网、不读内存。命令与边界见 `docs/工具接入.md`。
 - 已做（2026-12-18 build 71542 实机）：C_SpellBook 枚举/FindSpellBookSlotForSpell 核对 23 个候选；GetWeaponEnchantInfo 字段结构；**主手涂 Wound Poison II 后读得 `enchantID=704` 在白名单内，新白名单真实涂毒通过**；CDM 200242/200461 反查。
 - 现有 `auraIDs`（包括疾跑/闪避）来自之前已有的实机监控结论；2026-12-22 用户实机验收确认 `auraIDs` 自动推导方法本身可用，原可选验证项关闭。`Rules.lua` 的 `auraIDs` 未改；`isActive` 是否一致不再影响判定（统一只看 `auraDataUnit`）。
-- **2026-12-22 用户实机验收**：后续新增技能（死亡印记、绞喉、割裂、切割等）实战监控正常，DB2 推导出的施法法术 ID 与 CDM 读取在实战中可用，推导方式通过样本外验证。绞喉/割裂的 CDM 缺失提醒实战显示正常，四类 CDM viewer 的 `auraDataUnit == "target"` 判据通过（`isActive` 不参与判定）；原待办「ID 采集后续」两项（`auraIDs` 自动推导方法验证、四类 CDM viewer 的 `auraDataUnit` 实机复核）全部验证通过。肾击 `targetdebuff` 的 `auraIDs = { 408, 8643 }` 也由用户实战确认（施放显示、结束/驱散消失、切目标正确，见 I28）。
+- **2026-12-22 用户实机验收**：后续新增技能（死亡印记、绞喉、割裂、切割等）实战监控正常，DB2 推导出的施法法术 ID 与 CDM 读取在实战中可用，推导方式通过样本外验证。绞喉/割裂的 CDM 空缺提醒实战显示正常，四类 CDM viewer 的 `auraDataUnit == "target"` 判据通过（`isActive` 不参与判定）；原待办「ID 采集后续」两项（`auraIDs` 自动推导方法验证、四类 CDM viewer 的 `auraDataUnit` 实机复核）全部验证通过。肾击 `targetdebuff` 的 `auraIDs = { 408, 8643 }` 也由用户实战确认（施放显示、结束/驱散消失、切目标正确，见 I28）。

@@ -117,7 +117,7 @@ local EXPECTED_SKILL_TIPS = {
   rupture = {
     name = "割裂", areas = "技能", modes = {
       {
-        key = "missing", label = "缺失",
+        key = "missing", label = "空缺",
         body = "战斗中，目标可攻击，客户端当前可施放，目标没有割裂，连击点 4/5 时显示",
         warning = "需要在暴雪CDM配置割裂监控才生效",
       },
@@ -126,7 +126,7 @@ local EXPECTED_SKILL_TIPS = {
   slice_and_dice = {
     name = "切割", areas = "技能", modes = {
       {
-        key = "missing", label = "缺失",
+        key = "missing", label = "空缺",
         body = "战斗中，目标可攻击，客户端当前可施放，自身没有切割，连击点 1 及以上时显示",
         warning = "需要在暴雪CDM配置切割监控才生效",
       },
@@ -144,7 +144,7 @@ local EXPECTED_SKILL_TIPS = {
   },
   poison = {
     name = "毒药", areas = "技能", modes = {
-      { key = "missing", label = "缺失", body = "目标可攻击，任一已装备武器缺少有效毒药，或其毒药剩余时间不足 5 分钟、剩余次数不足 20 时显示" },
+      { key = "missing", label = "空缺", body = "目标可攻击，任一已装备武器缺少有效毒药，或其毒药剩余时间不足 5 分钟、剩余次数不足 20 时显示" },
     },
   },
   poison_needle = {
@@ -162,7 +162,7 @@ local EXPECTED_SKILL_TIPS = {
   garrote = {
     name = "绞喉", areas = "技能", modes = {
       {
-        key = "missing", label = "缺失",
+        key = "missing", label = "空缺",
         body = "战斗中，目标可攻击，客户端当前可施放，目标没有绞喉，连击点小于等于 3 时显示",
         warning = "需要在暴雪CDM配置绞喉监控才生效",
       },

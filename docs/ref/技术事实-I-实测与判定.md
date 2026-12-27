@@ -187,7 +187,7 @@
 - 四类 item 的 `RefreshData()` 都会调用 `RefreshAuraInstance()`：共用 `GetAuraData()` 只取当前活跃且关联匹配的光环，找到就设置 `auraDataUnit` 为 `"player"` 或 `"target"`，找不到就清成 `nil`。所以对匹配到的绞喉/割裂 frame，**统一用 `auraDataUnit == "target"` 判定目标 debuff，不分 viewer**。
 - `isActive` 的语义不同：Essential/Utility 走基类 `ShouldBeActive()`（`cooldownID ~= nil`，只说明条目已配置）；BuffIcon/BuffBar 的 `ShouldBeActive()` 才检查被跟踪光环是否还在。统一判目标 debuff 不读 `isActive`。
 - 战斗中 `auraDataUnit` 可读、不是 secret：I11 记录 CDM frame 战斗中 `auraDataUnit`、`isActive` 可读，而 `auraInstanceID`、缓存 spell/duration 是 secret；I24 更直接在 `EssentialCooldownViewer` 的 `200236` 上战斗内观察到 `auraDataUnit` 的 `nil→player→nil` 变化。Utility 与 Essential 共用 `CooldownViewerCooldownItemMixin`。
-- 代码：`Core.lua` 的 `ReadCDMActive(frame, expectedUnit)` 只读 `auraDataUnit`（绞喉/割裂 expectedUnit 为 `"target"`，切割为 `"player"`）；`FindDebuffFrame` 仍只返回 frame，缓存不记 viewer。离线用例覆盖四类 viewer：`isActive=true` 且 `auraDataUnit=nil` 不算，`auraDataUnit="target"` 才算（含 BuffBar isActive=false 的反向用例）。2026-12-22 用户实机验收通过：实战中绞喉/割裂的 CDM 缺失提醒显示正常，四类 viewer 与切目标场景的 `auraDataUnit == "target"` 判据均通过，`isActive` 不参与判定。
+- 代码：`Core.lua` 的 `ReadCDMActive(frame, expectedUnit)` 只读 `auraDataUnit`（绞喉/割裂 expectedUnit 为 `"target"`，切割为 `"player"`）；`FindDebuffFrame` 仍只返回 frame，缓存不记 viewer。离线用例覆盖四类 viewer：`isActive=true` 且 `auraDataUnit=nil` 不算，`auraDataUnit="target"` 才算（含 BuffBar isActive=false 的反向用例）。2026-12-22 用户实机验收通过：实战中绞喉/割裂的 CDM 空缺提醒显示正常，四类 viewer 与切目标场景的 `auraDataUnit == "target"` 判据均通过，`isActive` 不参与判定。
 
 ### I26. 靴中剑天赋等级读取（DB2 + 71542 非战斗实机）
 

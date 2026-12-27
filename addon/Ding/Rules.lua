@@ -7,7 +7,7 @@ local addonName, ns = ...
 ns.ModeDefs = {
   { key = "READY", value = "ready", label = "就绪" },
   { key = "COOLDOWN", value = "cooldown", label = "冷却" },
-  { key = "MISSING", value = "missing", label = "缺失" },
+  { key = "MISSING", value = "missing", label = "空缺" },
   { key = "SELF_BUFF", value = "selfbuff", label = "追踪" },
   { key = "TARGET_DEBUFF", value = "targetdebuff", label = "目标" },
 }
