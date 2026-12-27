@@ -61,6 +61,7 @@ end
 SETTINGS_CATEGORIES = {}
 SETTINGS_ADDON_CATEGORIES = {}
 OPEN_TO_CATEGORY_CALLS = {}
+OPEN_TO_CATEGORY_ERROR = nil
 HIDE_UI_PANEL_CALLS = {}
 MENU_OPENED = {}
 AnchorUtil = {}
@@ -147,6 +148,7 @@ function Settings.RegisterAddOnCategory(category)
 end
 function Settings.OpenToCategory(categoryID)
   OPEN_TO_CATEGORY_CALLS[#OPEN_TO_CATEGORY_CALLS + 1] = categoryID
+  if OPEN_TO_CATEGORY_ERROR then error(OPEN_TO_CATEGORY_ERROR) end
 end
 SettingsPanel = { shown = true }
 function SettingsPanel:IsShown() return self.shown end
@@ -1021,6 +1023,12 @@ end
 GLOW_STUB = GLOW
 DBICON_STUB = { objects = {}, buttons = {}, databases = {}, iconOverrides = {}, registerCount = 0 }
 function DBICON_STUB:Register(name, object, db)
+  if not object or not object.icon then error("Can't register LDB objects without icons set!") end
+  if self.failNextRegister then
+    local err = self.failNextRegister
+    self.failNextRegister = nil
+    error(err)
+  end
   self.registerCount = self.registerCount + 1
   self.objects[name] = object
   self.databases[name] = db
@@ -1051,6 +1059,7 @@ function DBICON_STUB:SetButtonIcon(name, texture, size, framePoint, offsetX, off
 end
 LDB_STUB = { objects = {} }
 function LDB_STUB:NewDataObject(name, object)
+  if self.objects[name] then return nil end
   self.objects[name] = object
   return object
 end

@@ -2684,7 +2684,10 @@ function C.OpenSettings()
     return false
   end
   if C.frame and C.frame:IsShown() then C.Close() end
-  local ok = pcall(Settings.OpenToCategory, category:GetID())
+  local ok, err = pcall(Settings.OpenToCategory, category:GetID())
+  if not ok and ns.RecordErrorLog then
+    ns.RecordErrorLog("ui", "open_settings", tostring(err))
+  end
   return ok
 end
 
@@ -2751,10 +2754,10 @@ local function BuildSettingsPage()
   hint:SetWordWrap(true)
 
   C.settingsIntro = intro
-  C.settingsAreaTitle = areaTitle
-  C.settingsAreaText = areaText
-  C.settingsSkillText = skillText
-  C.settingsEditText = editText
+  C.settingsUsageTitle = areaTitle
+  C.settingsUsageText = areaText
+  C.settingsOpenHint = skillText
+  C.settingsEditHint = editText
   C.settingsOpenButton = open
   C.settingsEditButton = edit
   C.settingsMinimapTitle = minimapTitle

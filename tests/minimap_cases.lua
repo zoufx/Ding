@@ -55,9 +55,9 @@ check("设置页：编辑模式按钮之后、快捷键提示之前是小地图�
   and C.settingsHint.lastPoint.relativeTo == checkbox and C.settingsHint.lastPoint.y == -20
   and checkbox:GetChecked() == true)
 check("设置页：小地图按钮标题与现有标题同色",
-  title.color[1] == C.settingsAreaTitle.color[1]
-  and title.color[2] == C.settingsAreaTitle.color[2]
-  and title.color[3] == C.settingsAreaTitle.color[3])
+  title.color[1] == C.settingsUsageTitle.color[1]
+  and title.color[2] == C.settingsUsageTitle.color[2]
+  and title.color[3] == C.settingsUsageTitle.color[3])
 
 DingDB.minimap.minimapPos = 137
 clickCheckbox(false)
@@ -97,3 +97,40 @@ OPEN_TO_CATEGORY_CALLS = {}
 object.OnClick(object, "MiddleButton")
 check("小地图按钮：其他鼠标键不触发配置窗口或设置页",
   not C.frame:IsShown() and #OPEN_TO_CATEGORY_CALLS == 0)
+
+local errorLogBefore = #DingDB.errorLog
+OPEN_TO_CATEGORY_CALLS = {}
+OPEN_TO_CATEGORY_ERROR = "测试：设置面板打开失败"
+local openErrResult = C.OpenSettings()
+OPEN_TO_CATEGORY_ERROR = nil
+local openErrLog = DingDB.errorLog[#DingDB.errorLog]
+check("设置页：原生打开报错时返回 false 并记录原始错误",
+  openErrResult == false and #DingDB.errorLog == errorLogBefore + 1
+  and #OPEN_TO_CATEGORY_CALLS == 1 and openErrLog
+  and openErrLog.kind == "ui" and openErrLog.rule == "open_settings"
+  and tostring(openErrLog.msg):find("测试：设置面板打开失败", 1, true) ~= nil)
+
+local dataObject = M.dataObject
+M.registered = false
+M.dbIcon = nil
+DBICON_STUB.objects.Ding = nil
+DBICON_STUB.buttons.Ding = nil
+DBICON_STUB.databases.Ding = nil
+DBICON_STUB.iconOverrides.Ding = nil
+DBICON_STUB.registerCount = 0
+DBICON_STUB.failNextRegister = "测试：模拟注册失败"
+errorLogBefore = #DingDB.errorLog
+local firstRetry = M.Init()
+local retryErrLog = DingDB.errorLog[#DingDB.errorLog]
+local retryErrorLogged = #DingDB.errorLog == errorLogBefore + 1 and retryErrLog
+  and retryErrLog.kind == "init" and retryErrLog.rule == "minimap"
+  and tostring(retryErrLog.msg):find("测试：模拟注册失败", 1, true) ~= nil
+local firstRegistered = DBICON_STUB.objects.Ding ~= nil
+local secondRetry = M.Init()
+check("小地图按钮：首次注册失败会记日志，重试复用数据对象并成功",
+  firstRetry == false and retryErrorLogged and not firstRegistered
+  and secondRetry == true and M.registered == true
+  and M.dataObject == dataObject and LDB_STUB.objects.Ding == dataObject
+  and DBICON_STUB.registerCount == 1
+  and DBICON_STUB.databases.Ding == DingDB.minimap
+  and DBICON_STUB.iconOverrides.Ding and DBICON_STUB.iconOverrides.Ding.size == 20)

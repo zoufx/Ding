@@ -1164,44 +1164,44 @@ check("设置页：简介沿用 README 文案，两句之间只换行不空行",
   and not C.settingsIntro:GetText():find("盗贼", 1, true)
   and not C.settingsIntro:GetText():find("施法资源", 1, true))
 check("设置页：使用说明标题与按截图位置分段空行的说明",
-  C.settingsAreaTitle:GetText() == "使用说明"
-  and C.settingsAreaText:GetText() == settingsArea
-  and C.settingsAreaText:GetText():find("左侧新增区域", 1, true) == nil
+  C.settingsUsageTitle:GetText() == "使用说明"
+  and C.settingsUsageText:GetText() == settingsArea
+  and C.settingsUsageText:GetText():find("左侧新增区域", 1, true) == nil
   and C.settingsTypeTitle == nil and C.settingsTypeText == nil
   and C.settingsModeTitle == nil and C.settingsModeText == nil)
 check("设置页：区域与技能、位置与图标标题已删除，按钮说明改为同行并保留快捷键提示",
   C.settingsSkillTitle == nil and C.settingsEditTitle == nil
-  and C.settingsAreaTitle.lastPoint.y == -20
-  and C.settingsSkillText:GetText() == "在配置界面中管理区域，也可以直接在聊天框输入 /ding 打开配置窗口。"
+  and C.settingsUsageTitle.lastPoint.y == -20
+  and C.settingsOpenHint:GetText() == "在配置界面中管理区域，也可以直接在聊天框输入 /ding 打开配置窗口。"
   and C.settingsOpenButton:GetText() == "配置界面"
-  and C.settingsEditText:GetText() == "在编辑模式中配置区域的位置和显隐、图标的对齐方式、尺寸、间距。"
+  and C.settingsEditHint:GetText() == "在编辑模式中配置区域的位置和显隐、图标的对齐方式、尺寸、间距。"
   and C.settingsEditButton:GetText() == "编辑模式"
   and C.settingsHint:GetText() == "快捷键：在「设置选项 → 快捷键设置 → 插件 → Ding」里为「显示/隐藏配置窗口」绑定按键。"
   and C.settingsPage:GetHeight() == 600)
 check("设置页：配置界面按钮在左、说明在右，按钮 160×28、说明 388 宽并垂直居中",
   C.settingsOpenButton:GetWidth() == 160 and C.settingsOpenButton:GetHeight() == 28
   and C.settingsOpenButton.lastPoint.point == "TOPLEFT"
-  and C.settingsOpenButton.lastPoint.relativeTo == C.settingsAreaText
+  and C.settingsOpenButton.lastPoint.relativeTo == C.settingsUsageText
   and C.settingsOpenButton.lastPoint.relativePoint == "BOTTOMLEFT"
   and C.settingsOpenButton.lastPoint.y == -20
-  and C.settingsSkillText.lastPoint.point == "LEFT"
-  and C.settingsSkillText.lastPoint.relativeTo == C.settingsOpenButton
-  and C.settingsSkillText.lastPoint.relativePoint == "RIGHT"
-  and C.settingsSkillText.lastPoint.x == 12 and C.settingsSkillText.lastPoint.y == 0
-  and C.settingsSkillText.width == 388 and C.settingsSkillText.wordWrap == true
-  and C.settingsSkillText.justifyH == "LEFT")
+  and C.settingsOpenHint.lastPoint.point == "LEFT"
+  and C.settingsOpenHint.lastPoint.relativeTo == C.settingsOpenButton
+  and C.settingsOpenHint.lastPoint.relativePoint == "RIGHT"
+  and C.settingsOpenHint.lastPoint.x == 12 and C.settingsOpenHint.lastPoint.y == 0
+  and C.settingsOpenHint.width == 388 and C.settingsOpenHint.wordWrap == true
+  and C.settingsOpenHint.justifyH == "LEFT")
 check("设置页：编辑模式按钮与说明同排，两按钮等宽且左右列对齐",
   C.settingsEditButton:GetWidth() == 160 and C.settingsEditButton:GetHeight() == 28
   and C.settingsEditButton.lastPoint.point == "TOPLEFT"
   and C.settingsEditButton.lastPoint.relativeTo == C.settingsOpenButton
   and C.settingsEditButton.lastPoint.relativePoint == "BOTTOMLEFT"
   and C.settingsEditButton.lastPoint.y == -16
-  and C.settingsEditText.lastPoint.point == "LEFT"
-  and C.settingsEditText.lastPoint.relativeTo == C.settingsEditButton
-  and C.settingsEditText.lastPoint.relativePoint == "RIGHT"
-  and C.settingsEditText.lastPoint.x == 12 and C.settingsEditText.lastPoint.y == 0
-  and C.settingsEditText.width == 388 and C.settingsEditText.wordWrap == true
-  and C.settingsEditText.justifyH == "LEFT")
+  and C.settingsEditHint.lastPoint.point == "LEFT"
+  and C.settingsEditHint.lastPoint.relativeTo == C.settingsEditButton
+  and C.settingsEditHint.lastPoint.relativePoint == "RIGHT"
+  and C.settingsEditHint.lastPoint.x == 12 and C.settingsEditHint.lastPoint.y == 0
+  and C.settingsEditHint.width == 388 and C.settingsEditHint.wordWrap == true
+  and C.settingsEditHint.justifyH == "LEFT")
 
 SettingsPanel.shown = true
 HIDE_UI_PANEL_CALLS = {}

@@ -32,12 +32,16 @@ function M.Init()
   local dataBroker = LibStub("LibDataBroker-1.1", true)
   local dbIcon = LibStub("LibDBIcon-1.0", true)
   if not dataBroker or not dbIcon then return false end
-  local object = dataBroker:NewDataObject(BUTTON_NAME, {
-    type = "launcher",
-    icon = ICON_PATH,
-    OnClick = OnClick,
-    OnTooltipShow = OnTooltipShow,
-  })
+  local object = M.dataObject
+  if not object then
+    object = dataBroker:NewDataObject(BUTTON_NAME, {
+      type = "launcher",
+      icon = ICON_PATH,
+      OnClick = OnClick,
+      OnTooltipShow = OnTooltipShow,
+    })
+    M.dataObject = object
+  end
   local ok, err = pcall(dbIcon.Register, dbIcon, BUTTON_NAME, object, db.minimap)
   if not ok then
     if ns.RecordErrorLog then ns.RecordErrorLog("init", "minimap", tostring(err)) end
