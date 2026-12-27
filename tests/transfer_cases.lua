@@ -285,13 +285,28 @@ check("方案复制：复制非当前方案后切到副本", S.Copy("第二", "�
   and #S.GetData("第二副本").areas == 0)
 
 resetChar({}, {}, 1)
-check("方案上限：可达 5 个", S.Create("二") and S.Create("三") and S.Create("四") and S.Create("五")
-  and S.Count() == 5)
-local overOk, overErr = S.Create("六")
-check("方案上限：第 6 个拒绝", overOk == nil and overErr == "最多 5 个方案。")
-check("方案上限：满 5 个后复制/导入拒绝且当前方案不变",
+local extraSchemeNames = { "二", "三", "四", "五", "六", "七", "八", "九", "十" }
+local extraSchemesOk = true
+for _, name in ipairs(extraSchemeNames) do
+  if not S.Create(name) then extraSchemesOk = false end
+end
+check("方案上限：可达 10 个", extraSchemesOk and S.Count() == 10 and S.GetActiveName() == "十")
+local overOk, overErr = S.Create("十一")
+check("方案上限：第 11 个拒绝", overOk == nil and overErr == "最多 10 个方案。")
+check("方案上限：满 10 个后复制/导入拒绝且当前方案不变",
   select(1, S.Copy("默认", "副本")) == nil and select(1, S.AddImported("导入", {}, {}, 1)) == nil
-  and S.GetActiveName() == "五")
+  and S.GetActiveName() == "十")
+local realShowTransientError = C.ShowTransientError
+local limitMessages = {}
+C.ShowTransientError = function(message) limitMessages[#limitMessages + 1] = message end
+C.OpenSchemeCreateDialog()
+C.OpenSchemeCopyDialog("默认")
+C.OpenSchemeImportDialog()
+C.ShowTransientError = realShowTransientError
+check("方案上限：满 10 个时配置窗口新建/复制/导入都提示上限且不打开弹窗",
+  #limitMessages == 3 and limitMessages[1] == "最多 10 个方案。"
+  and limitMessages[2] == "最多 10 个方案。" and limitMessages[3] == "最多 10 个方案。"
+  and C.dialog == nil)
 
 -- 7. 原生布局生命周期同步所有方案。
 resetChar(sampleAreas(), sampleLayout(), 5)

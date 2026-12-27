@@ -1938,7 +1938,7 @@ local function BuildSchemeMenu(dropdown, rootDescription)
     if layoutButton then
       if type(layoutButton.CreateButton) == "function" then
         local copyButton = layoutButton:CreateButton("复制方案", function() C.OpenSchemeCopyDialog(name) end)
-        SetSchemeMenuElementEnabled(copyButton, not maxed, "最多 5 个方案。")
+        SetSchemeMenuElementEnabled(copyButton, not maxed, S.LIMIT_MESSAGE)
         layoutButton:CreateButton("重命名方案", function() C.OpenSchemeRenameDialog(name) end)
       end
       if type(layoutButton.DeactivateSubmenu) == "function" then layoutButton:DeactivateSubmenu() end
@@ -1997,14 +1997,14 @@ local function BuildSchemeMenu(dropdown, rootDescription)
       if not maxed then C.OpenSchemeCreateDialog() end
     end)
   end
-  SetSchemeMenuElementEnabled(newButton, not maxed, "最多 5 个方案。")
+  SetSchemeMenuElementEnabled(newButton, not maxed, S.LIMIT_MESSAGE)
   local importButton
   if type(rootDescription.CreateButton) == "function" then
     importButton = rootDescription:CreateButton("导入", function()
       if not maxed then C.OpenSchemeImportDialog() end
     end)
   end
-  SetSchemeMenuElementEnabled(importButton, not maxed, "最多 5 个方案。")
+  SetSchemeMenuElementEnabled(importButton, not maxed, S.LIMIT_MESSAGE)
   if type(rootDescription.CreateButton) == "function" then
     rootDescription:CreateButton("导出", function()
       C.OpenSchemeExportDialog()
@@ -2194,7 +2194,7 @@ local function BuildSchemeImportDialog()
         return
       end
       if S.Count() >= S.MAX_SCHEMES then
-        d.error = "最多 5 个方案。"
+        d.error = S.LIMIT_MESSAGE
         BuildModal()
         return
       end
@@ -2313,7 +2313,7 @@ end
 
 OpenSchemeCreateDialog = function()
   if A.IsEditing() then C.ShowTransientError("请先退出编辑模式。"); return end
-  if S.Count() >= S.MAX_SCHEMES then C.ShowTransientError("最多 5 个方案。"); return end
+  if S.Count() >= S.MAX_SCHEMES then C.ShowTransientError(S.LIMIT_MESSAGE); return end
   C.dialog = { kind = "scheme_new", name = "" }
   BuildModal()
 end
@@ -2321,7 +2321,7 @@ end
 OpenSchemeCopyDialog = function(sourceName)
   if A.IsEditing() then C.ShowTransientError("请先退出编辑模式。"); return end
   if not S.Exists(sourceName) then return end
-  if S.Count() >= S.MAX_SCHEMES then C.ShowTransientError("最多 5 个方案。"); return end
+  if S.Count() >= S.MAX_SCHEMES then C.ShowTransientError(S.LIMIT_MESSAGE); return end
   C.dialog = { kind = "scheme_copy", sourceName = sourceName, name = "" }
   BuildModal()
 end
@@ -2343,7 +2343,7 @@ end
 
 OpenSchemeImportDialog = function()
   if A.IsEditing() then C.ShowTransientError("请先退出编辑模式。"); return end
-  if S.Count() >= S.MAX_SCHEMES then C.ShowTransientError("最多 5 个方案。"); return end
+  if S.Count() >= S.MAX_SCHEMES then C.ShowTransientError(S.LIMIT_MESSAGE); return end
   C.dialog = { kind = "scheme_import", phase = "input", text = "", name = "" }
   BuildModal()
 end

@@ -6,7 +6,8 @@ local addonName, ns = ...
 ns.Schemes = ns.Schemes or {}
 local S = ns.Schemes
 local N = ns.Names
-local MAX_SCHEMES = 5
+local MAX_SCHEMES = 10
+local LIMIT_MESSAGE = "最多 " .. MAX_SCHEMES .. " 个方案。"
 
 local function NormalizeScheme(data)
   if type(data) ~= "table" then data = {} end
@@ -104,7 +105,7 @@ function S.Create(name)
   local char = ns.GetCharacterDB()
   local valid, err = S.ValidateName(name)
   if not valid then return nil, err end
-  if Count(char) >= MAX_SCHEMES then return nil, "最多 5 个方案。" end
+  if Count(char) >= MAX_SCHEMES then return nil, LIMIT_MESSAGE end
   char.otherSchemes[valid] = { areas = {}, areaLayout = {}, sounds = {}, nextAreaId = 1 }
   return S.Switch(valid)
 end
@@ -113,7 +114,7 @@ function S.Copy(sourceName, newName)
   local char = ns.GetCharacterDB()
   local valid, err = S.ValidateName(newName)
   if not valid then return nil, err end
-  if Count(char) >= MAX_SCHEMES then return nil, "最多 5 个方案。" end
+  if Count(char) >= MAX_SCHEMES then return nil, LIMIT_MESSAGE end
   local source = S.GetData(sourceName)
   if not source then return nil, "找不到要复制的方案。" end
   char.otherSchemes[valid] = {
@@ -163,7 +164,7 @@ function S.AddImported(name, areas, areaLayout, nextAreaId, sounds)
   local char = ns.GetCharacterDB()
   local valid, err = S.ValidateName(name)
   if not valid then return nil, err end
-  if Count(char) >= MAX_SCHEMES then return nil, "最多 5 个方案。" end
+  if Count(char) >= MAX_SCHEMES then return nil, LIMIT_MESSAGE end
   char.otherSchemes[valid] = NormalizeScheme({
     areas = ns.CopyTable(areas or {}),
     areaLayout = ns.CopyTable(areaLayout or {}),
@@ -174,4 +175,5 @@ function S.AddImported(name, areas, areaLayout, nextAreaId, sounds)
 end
 
 S.MAX_SCHEMES = MAX_SCHEMES
+S.LIMIT_MESSAGE = LIMIT_MESSAGE
 return S
