@@ -515,6 +515,20 @@ ns.classRules = {
           },
         },
       },
+      hammer_of_justice = {
+        name = "制裁之锤",
+        group = "general",
+        order = 6,
+        spells = { 853, 5588, 5589, 10308 },
+        modes = {
+          [ns.Mode.READY] = {
+            combat = "combat",
+            needTarget = "enemy",
+            usable = true,
+            description = "冷却就绪，技能可用，战斗中，目标可攻击时显示",
+          },
+        },
+      },
       swift_judgement = {
         name = "迅捷审判",
         group = 11541,

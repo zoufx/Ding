@@ -2117,6 +2117,8 @@ do
     { id = "judgement", name = "审判", group = "general", order = 2, spells = { 20271 } },
     { id = "consecration", name = "奉献", group = "general", order = 3,
       spells = { 20116, 20922, 20923, 20924, 26573 } },
+    { id = "hammer_of_justice", name = "制裁之锤", group = "general", order = 6,
+      spells = { 853, 5588, 5589, 10308 } },
     { id = "swift_judgement", name = "迅捷审判", group = 11541, order = 1, spells = { 1310994 } },
     { id = "holy_shield", name = "神圣之盾", group = 11541, order = 2,
       spells = { 20925, 20927, 20928, 1239570 } },
@@ -2126,7 +2128,7 @@ do
   if paladin and paladin.skills then
     for _ in pairs(paladin.skills) do count = count + 1 end
   end
-  check("圣骑士：静态技能池 8 个", count == 8, count)
+  check("圣骑士：静态技能池 9 个", count == 9, count)
   local function sameList(a, b)
     if type(a) ~= "table" or #a ~= #b then return false end
     for i, v in ipairs(b) do if a[i] ~= v then return false end end
