@@ -54,9 +54,17 @@ Enum = {
 }
 SlashCmdList = {}
 UISpecialFrames = {}
+REGISTERED_UI_PANELS = {}
 SHOW_UI_PANEL_CALLS = {}
+SHOW_UI_PANEL_BLOCKED = false
+function RegisterUIPanel(frame, attributes)
+  local name = type(frame) == "table" and frame.GetName and frame:GetName()
+  if name then REGISTERED_UI_PANELS[name] = attributes end
+end
 function ShowUIPanel(frame)
   SHOW_UI_PANEL_CALLS[#SHOW_UI_PANEL_CALLS + 1] = frame
+  if SHOW_UI_PANEL_BLOCKED or type(frame) ~= "table" or not frame.GetName then return end
+  if REGISTERED_UI_PANELS[frame:GetName()] and frame.Show then frame:Show() end
 end
 SETTINGS_CATEGORIES = {}
 SETTINGS_ADDON_CATEGORIES = {}
@@ -155,6 +163,14 @@ function SettingsPanel:IsShown() return self.shown end
 function HideUIPanel(panel)
   HIDE_UI_PANEL_CALLS[#HIDE_UI_PANEL_CALLS + 1] = panel
   if panel == SettingsPanel then panel.shown = false end
+  if type(panel) == "table" and panel.GetName then
+    local name = panel:GetName()
+    if REGISTERED_UI_PANELS[name] and panel:IsShown() then
+      panel:Hide()
+      local onHide = panel.GetScript and panel:GetScript("OnHide")
+      if onHide then onHide(panel) end
+    end
+  end
 end
 TOOLTIP = { shown = false, owner = nil, lines = {} }
 GameTooltip = {}

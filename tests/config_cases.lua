@@ -492,58 +492,56 @@ check("界面：编辑模式按钮悬停恢复原有说明 Tooltip",
 hover(UI.enterEditModeButton, false)
 check("界面：编辑模式按钮移出后 Tooltip 隐藏", TOOLTIP.shown == false)
 
--- 1b. 配置窗口位置：默认左上对齐原生 CDM 设置窗口；仅实际重叠时固定右移 63 UI（标签 55 + 8）。
-local cdmSettings = CooldownViewerSettings
-local DING_DEFAULT_POINT = { point = "TOPLEFT", relativeTo = UIParent, relativePoint = "TOPLEFT", x = 16, y = -116 }
-local function dingAtDefaultPoint()
-  local p = C.frame.lastPoint
-  return p and p.point == DING_DEFAULT_POINT.point and p.relativeTo == UIParent
-    and (p.relativePoint or p.point) == "TOPLEFT" and p.x == 16 and p.y == -116
+-- 1b. 配置窗口接入原生 UIParentPanelManager：left/pushable=1/extraWidth=62/whileDead=1，开关经 ShowUIPanel/HideUIPanel。
+do
+local DING_PANEL_NAME = "DingConfigFrame"
+local dingPanel = REGISTERED_UI_PANELS[DING_PANEL_NAME]
+check("窗口：注册为原生 UIPanel left/pushable=1/whileDead=1，右侧标签计入 extraWidth=62",
+  dingPanel and dingPanel.area == "left" and dingPanel.pushable == 1
+  and dingPanel.extraWidth == 55 + 7 and dingPanel.whileDead == 1)
+local inSpecialFrames = false
+for _, name in ipairs(UISpecialFrames) do
+  if name == DING_PANEL_NAME then inSpecialFrames = true; break end
 end
-local function setWindowRect(frame, left, top, width, height)
-  frame._rect = { left = left, bottom = 1080 - top - height, width = width, height = height }
-end
-check("窗口位置：默认左上 16,-116 对齐原生 CDM 设置窗口", dingAtDefaultPoint())
-check("窗口位置：已给原生 CDM 设置窗挂上显示/隐藏钩子",
-  cdmSettings.hookScripts and cdmSettings.hookScripts.OnShow and cdmSettings.hookScripts.OnHide)
-setWindowRect(C.frame, 16, 116, 430, 609)
-setWindowRect(cdmSettings, 16, 116, 399, 609)
-cdmSettings:Show()
-fireFrameHook(cdmSettings, "OnShow")
-check("窗口位置：原生 CDM 设置显示且实际矩形重叠时，Ding 固定右移 63 UI、顶部保持",
-  C.frame.lastPoint and C.frame.lastPoint.point == "TOPLEFT"
-  and C.frame.lastPoint.relativeTo == cdmSettings
-  and (C.frame.lastPoint.relativePoint or C.frame.lastPoint.point) == "TOPRIGHT"
-  and C.frame.lastPoint.x == 63 and C.frame.lastPoint.y == 0)
-cdmSettings:Hide()
-fireFrameHook(cdmSettings, "OnHide")
-check("窗口位置：关闭 CDM 设置后恢复到避让前的位置", dingAtDefaultPoint())
-setWindowRect(cdmSettings, 800, 116, 399, 609)
-cdmSettings:Show()
-fireFrameHook(cdmSettings, "OnShow")
-check("窗口位置：CDM 设置被移动后实际不重叠，不避让 Ding", dingAtDefaultPoint())
-setWindowRect(cdmSettings, 16, 116, 399, 609)
-cdmSettings:Hide()
-fireFrameHook(cdmSettings, "OnHide")
+check("窗口：不再加入 UISpecialFrames（Esc/大窗口关闭由原生 UIPanel 逻辑处理）", not inSpecialFrames)
+check("窗口：打开走 ShowUIPanel 而不是直接 Show", C.frame:IsShown()
+  and SHOW_UI_PANEL_CALLS[#SHOW_UI_PANEL_CALLS] == C.frame)
+HIDE_UI_PANEL_CALLS = {}
 C.Close()
-cdmSettings:Show()
-setWindowRect(C.frame, 16, 116, 430, 609)
+check("窗口：关闭走 HideUIPanel 并真正隐藏窗口",
+  not C.frame:IsShown() and HIDE_UI_PANEL_CALLS[#HIDE_UI_PANEL_CALLS] == C.frame)
+check("窗口：关闭后只读预览撤销", not E.configPreviewOpen)
+
+C.view = "area"
+SHOW_UI_PANEL_CALLS = {}
+SHOW_UI_PANEL_BLOCKED = true
+local openBlocked = C.Open()
+SHOW_UI_PANEL_BLOCKED = false
+check("窗口：原生拒绝显示时 Open 返回 false，不显示、不启动预览、不改视图",
+  openBlocked == false and not C.frame:IsShown() and E.configPreviewOpen == false
+  and C.view == "area")
+
+C.Open()
+local openedCall = SHOW_UI_PANEL_CALLS[#SHOW_UI_PANEL_CALLS]
+check("窗口：C.Open 经 ShowUIPanel 打开配置窗口、回到首页并启动只读预览",
+  C.frame:IsShown() and openedCall == C.frame and C.view == "pool" and E.configPreviewOpen == true)
+
+local realHideUIPanel = HideUIPanel
+local blockedHideCalls = 0
+HideUIPanel = function()
+  blockedHideCalls = blockedHideCalls + 1
+end
+C.Close()
+check("窗口：原生拒绝隐藏时窗口保持显示、预览不停（不会半关闭）",
+  C.frame:IsShown() and E.configPreviewOpen == true and blockedHideCalls == 1)
+HideUIPanel = realHideUIPanel
+C.Close()
+check("窗口：原生允许后 C.Close 正常隐藏并撤销预览",
+  not C.frame:IsShown() and E.configPreviewOpen == false)
+
 SlashCmdList["DING"]("")
-check("窗口位置：Ding 在 CDM 设置已打开且重叠时打开，也直接右移避让",
-  C.frame:IsShown() and C.frame.lastPoint and C.frame.lastPoint.relativeTo == cdmSettings
-  and C.frame.lastPoint.point == "TOPLEFT"
-  and (C.frame.lastPoint.relativePoint or C.frame.lastPoint.point) == "TOPRIGHT"
-  and C.frame.lastPoint.x == 63 and C.frame.lastPoint.y == 0)
-C.frame:ClearAllPoints()
-C.frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 950, -80)
-cdmSettings:Hide()
-fireFrameHook(cdmSettings, "OnHide")
-check("窗口位置：避让期间被其它插件挪走 Ding 后，CDM 关闭不强行还原",
-  C.frame.lastPoint and C.frame.lastPoint.relativeTo == UIParent
-  and C.frame.lastPoint.x == 950 and C.frame.lastPoint.y == -80)
-C.frame:ClearAllPoints()
-C.frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
-setWindowRect(C.frame, 16, 116, 430, 609)
+check("窗口：关闭后可再次经 /ding 打开", C.frame:IsShown() and C.view == "pool")
+end
 
 -- 1c. 右侧 LargeSideTabButtonTemplate 标签：首页职业图标 + 区域首字 + ＋。
 check("标签：无区域时只有首页标签和＋标签",
@@ -1204,8 +1202,8 @@ check("设置页：编辑模式按钮与说明同排，两按钮等宽且左右�
   and C.settingsEditHint.justifyH == "LEFT")
 
 SettingsPanel.shown = true
-HIDE_UI_PANEL_CALLS = {}
 C.Close()
+HIDE_UI_PANEL_CALLS = {}
 click(C.settingsOpenButton)
 check("设置页：打开配置按钮先收起设置窗口再打开配置窗口",
   #HIDE_UI_PANEL_CALLS == 1 and SettingsPanel.shown == false
@@ -2549,9 +2547,8 @@ do
   C.Refresh()
   assignGeometry()
   dragTo(UI.hiddenTiles[1], UI.displayHeader)
-  C.frame:Hide()
-  C.frame:GetScript("OnHide")(C.frame)
-  check("已保存提示：Esc/直接隐藏窗口走的 OnHide 路径同样提示并清零",
+  HideUIPanel(C.frame)
+  check("已保存提示：Esc/原生隐藏走的 OnHide 路径同样提示并清零",
     #UI_ERROR_MESSAGES == 1 and UI_ERROR_MESSAGES[1] == "Ding 配置已保存" and C.changed == false)
 
   resetNoticeWindow()

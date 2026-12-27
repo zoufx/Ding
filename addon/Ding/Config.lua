@@ -44,8 +44,6 @@ local ROW_PADDING = 8
 local GROUP_GAP = 18
 local HEADER_TO_GRID = 15
 local WINDOW_WIDTH, WINDOW_HEIGHT = 430, 609
-local WINDOW_LEFT, WINDOW_TOP = 16, -116
-local CDM_AVOID_OFFSET = 63 -- 原生设置窗右伸标签页 55 + 8 间隔
 local CONTENT_WIDTH = 402
 local PAGE_LEFT = 12
 local PAGE_TOP = 24
@@ -2665,105 +2663,19 @@ local function StopConfigPreview()
   SyncConfigHighlight(nil)
 end
 
-local function GetCdmSettingsFrame()
-  return rawget(_G, "CooldownViewerSettings")
-end
-
-local function GetFrameBounds(frame)
-  if not frame or type(frame.GetRect) ~= "function" then return nil end
-  local ok, left, bottom, width, height = pcall(frame.GetRect, frame)
-  if not ok or type(left) ~= "number" or type(bottom) ~= "number"
-      or type(width) ~= "number" or type(height) ~= "number" then return nil end
-  return { left = left, bottom = bottom, right = left + width, top = bottom + height }
-end
-
-local function BoundsOverlap(a, b)
-  if not a or not b then return false end
-  return a.left < b.right and a.right > b.left and a.bottom < b.top and a.top > b.bottom
-end
-
-local function CaptureWindowPoint(frame)
-  if not frame or type(frame.GetPoint) ~= "function" then return nil end
-  local ok, point, relativeTo, relativePoint, x, y = pcall(frame.GetPoint, frame, 1)
-  if not ok or type(point) ~= "string" or type(x) ~= "number" or type(y) ~= "number" then return nil end
-  return { point = point, relativeTo = relativeTo or UIParent, relativePoint = relativePoint or point, x = x, y = y }
-end
-
-local function SameWindowPoint(a, b)
-  if not a or not b then return false end
-  return a.point == b.point and a.relativeTo == b.relativeTo and a.relativePoint == b.relativePoint
-    and math.abs(a.x - b.x) <= 0.01 and math.abs(a.y - b.y) <= 0.01
-end
-
-local function ApplyWindowPoint(frame, saved)
-  frame:ClearAllPoints()
-  frame:SetPoint(saved.point, saved.relativeTo or UIParent, saved.relativePoint or saved.point, saved.x, saved.y)
-end
-
-local function RestoreDingWindowAvoidance()
-  local avoid = C.windowAvoidance
-  if not avoid then return end
-  local f = C.frame
-  if f and avoid.shifted and SameWindowPoint(CaptureWindowPoint(f), avoid.shifted) then
-    ApplyWindowPoint(f, avoid.original)
-  end
-  C.windowAvoidance = nil
-end
-
--- 避让只在两个窗口当前实际矩形重叠时发生；原生设置窗大小固定，右移量取 55 标签 + 8 间隔。
-local function UpdateDingWindowAvoidance()
-  local f = C.frame
-  if not f or not f:IsShown() then return end
-  local settings = GetCdmSettingsFrame()
-  if not settings or type(settings.IsShown) ~= "function" or not settings:IsShown() then
-    RestoreDingWindowAvoidance()
-    return
-  end
-  local current = CaptureWindowPoint(f)
-  local fBounds = GetFrameBounds(f)
-  local sBounds = GetFrameBounds(settings)
-  if not current or not fBounds or not sBounds then return end
-  if not BoundsOverlap(fBounds, sBounds) then
-    local avoid = C.windowAvoidance
-    if avoid and not SameWindowPoint(current, avoid.shifted) then
-      C.windowAvoidance = nil
-    end
-    return
-  end
-  local avoid = C.windowAvoidance
-  local original = current
-  if avoid and SameWindowPoint(current, avoid.shifted) then
-    original = avoid.original
-  end
-  local topOffset = fBounds.top - sBounds.top
-  f:ClearAllPoints()
-  f:SetPoint("TOPLEFT", settings, "TOPRIGHT", CDM_AVOID_OFFSET, topOffset)
-  local shifted = CaptureWindowPoint(f)
-  if shifted then
-    C.windowAvoidance = { original = original, shifted = shifted }
-  end
-end
-
-local function EnsureCdmWindowHooks()
-  if C._cdmWindowHooks then return end
-  local settings = GetCdmSettingsFrame()
-  if not settings or type(settings.HookScript) ~= "function" then return end
-  C._cdmWindowHooks = true
-  settings:HookScript("OnShow", function()
-    if C.frame and C.frame:IsShown() then UpdateDingWindowAvoidance() end
-  end)
-  settings:HookScript("OnHide", function()
-    RestoreDingWindowAvoidance()
-  end)
-end
-
 local function EnsureFrame()
   if C.frame then return C.frame end
   -- 与原生 CooldownViewerSettings 使用同一套 ButtonFrameTemplate 外框与背景图集。
   local f = CreateFrame("Frame", "DingConfigFrame", UIParent, "ButtonFrameTemplate")
   f:SetPortraitToAsset("Interface\\AddOns\\Ding\\Media\\DingPortrait.tga")
   f:SetSize(WINDOW_WIDTH, WINDOW_HEIGHT)
-  f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", WINDOW_LEFT, WINDOW_TOP)
+  -- 和 CDM 设置窗口同样占用原生 left 左栏槽位，由 UIParentPanelManager 排位/推挤/关闭。
+  RegisterUIPanel(f, {
+    area = "left",
+    pushable = 1,
+    extraWidth = TAB.SIZE + 7,
+    whileDead = 1,
+  })
   f:SetFrameStrata("DIALOG")
   f:SetClampedToScreen(true)
   f:SetMovable(true)
@@ -2772,11 +2684,6 @@ local function EnsureFrame()
   AddNativeBackground(f)
   f:Hide()
   C.frame = f
-  if type(UISpecialFrames) == "table" then
-    local found = false
-    for _, name in ipairs(UISpecialFrames) do if name == "DingConfigFrame" then found = true; break end end
-    if not found then UISpecialFrames[#UISpecialFrames + 1] = "DingConfigFrame" end
-  end
 
   local close = f.CloseButton
   if not close then
@@ -2907,26 +2814,20 @@ function C.Open()
     if f.Raise then pcall(f.Raise, f) end
     return true
   end
+  ShowUIPanel(f)
+  if not f:IsShown() then return false end
   C.view, C.selectedAreaId, C.dialog = "pool", nil, nil
   C.changed = false
   ui.plusHintAcknowledged = nil
   ui.sortHintAreaId = nil
-  EnsureCdmWindowHooks()
   StartConfigPreview()
-  f:Show()
-  UpdateDingWindowAvoidance()
   Refresh()
   return true
 end
 
 function C.Close()
-  ClearDrag()
-  TabDrag.Drop()
-  CloseDialog()
-  StopConfigPreview()
-  if C.frame then C.frame:Hide() end
-  ShowConfigSavedNotice()
-  HideTooltip()
+  local f = C.frame
+  if f and f:IsShown() then HideUIPanel(f) end
 end
 
 function C.Toggle()
