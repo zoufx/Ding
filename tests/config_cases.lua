@@ -95,25 +95,25 @@ local EXPECTED_RESET = "|r"
 local EXPECTED_SKILL_TIPS = {
   cheap_shot = {
     name = "偷袭", areas = "目标", modes = {
-      { key = "targetdebuff", label = "目标", body = "目标身上有你的偷袭" },
+      { key = "targetdebuff", label = "目标", body = "目标身上有你的偷袭时显示" },
     },
   },
   cold_blood = {
     name = "冷血", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "选定敌对目标，冷却就绪" },
-      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中" },
+      { key = "ready", label = "就绪", body = "选定敌对目标，冷却就绪时显示" },
+      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中时显示" },
     },
   },
   gouge = {
     name = "凿击", areas = "追踪", modes = {
-      { key = "selfbuff", label = "追踪", body = "对敌人释放凿击后，切换目标不影响追踪" },
+      { key = "selfbuff", label = "追踪", body = "对敌人释放凿击后显示，切换目标不影响追踪" },
     },
   },
   strike = {
     name = "刺击", areas = "技能", modes = {
       {
         key = "ready", label = "就绪",
-        body = "战斗中，选定敌对目标，冷却就绪",
+        body = "战斗中，选定敌对目标，冷却就绪时显示",
         note = "敏锐天赋「靴中剑」点满 5 级时，还需连击点 <= 3",
       },
     },
@@ -122,7 +122,7 @@ local EXPECTED_SKILL_TIPS = {
     name = "割裂", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，选定敌对目标，目标没有割裂，连击点 >= 4",
+        body = "战斗中，选定敌对目标，目标没有割裂，连击点 >= 4 时显示",
         note = "需在暴雪CDM中配置割裂监控",
       },
     },
@@ -131,7 +131,7 @@ local EXPECTED_SKILL_TIPS = {
     name = "切割", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，选定敌对目标，自身没有切割，连击点 >= 1",
+        body = "战斗中，选定敌对目标，自身没有切割，连击点 >= 1 时显示",
         note = "需在暴雪CDM中配置切割监控",
       },
     },
@@ -140,94 +140,94 @@ local EXPECTED_SKILL_TIPS = {
     name = "死亡印记", areas = "技能 | 目标", modes = {
       {
         key = "ready", label = "就绪",
-        body = "战斗中，选定敌对目标，目标有绞喉和割裂，连击点 >= 4，冷却就绪",
+        body = "战斗中，选定敌对目标，目标有绞喉和割裂，连击点 >= 4，冷却就绪时显示",
         note = "需在暴雪CDM中配置绞喉和割裂监控",
       },
-      { key = "targetdebuff", label = "目标", body = "目标身上有你的死亡印记" },
+      { key = "targetdebuff", label = "目标", body = "目标身上有你的死亡印记时显示" },
     },
   },
   poison = {
     name = "毒药", areas = "技能", modes = {
-      { key = "missing", label = "空缺", body = "选定敌对目标，主 / 副手武器未涂有效毒药，或毒药剩余不足 5 分钟 / 20 次" },
+      { key = "missing", label = "空缺", body = "选定敌对目标，主 / 副手武器未涂有效毒药，或毒药剩余不足 5 分钟 / 20 次时显示" },
     },
   },
   poison_needle = {
     name = "毒针", areas = "追踪", modes = {
-      { key = "selfbuff", label = "追踪", body = "你身上有毒针效果" },
+      { key = "selfbuff", label = "追踪", body = "你身上有毒针效果时显示" },
     },
   },
   sprint = {
     name = "疾跑", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪" },
-      { key = "cooldown", label = "冷却", body = "非战斗，冷却中" },
-      { key = "selfbuff", label = "追踪", body = "你身上有疾跑效果" },
+      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
+      { key = "cooldown", label = "冷却", body = "非战斗，冷却中时显示" },
+      { key = "selfbuff", label = "追踪", body = "你身上有疾跑效果时显示" },
     },
   },
   garrote = {
     name = "绞喉", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，选定敌对目标，目标没有绞喉，连击点 <= 3",
+        body = "战斗中，选定敌对目标，目标没有绞喉，连击点 <= 3 时显示",
         note = "需在暴雪CDM中配置绞喉监控",
       },
     },
   },
   kidney_shot = {
     name = "肾击", areas = "技能 | 目标", modes = {
-      { key = "cooldown", label = "冷却", body = "冷却中" },
-      { key = "targetdebuff", label = "目标", body = "目标身上有你的肾击" },
+      { key = "cooldown", label = "冷却", body = "冷却中时显示" },
+      { key = "targetdebuff", label = "目标", body = "目标身上有你的肾击时显示" },
     },
   },
   blind = {
     name = "致盲", areas = "追踪", modes = {
-      { key = "selfbuff", label = "追踪", body = "对敌人释放致盲后，切换目标不影响追踪" },
+      { key = "selfbuff", label = "追踪", body = "对敌人释放致盲后显示，切换目标不影响追踪" },
     },
   },
   riposte = {
     name = "还击", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "战斗中，选定敌对目标，冷却就绪" },
+      { key = "ready", label = "就绪", body = "战斗中，选定敌对目标，冷却就绪时显示" },
     },
   },
   evasion = {
     name = "闪避", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪" },
-      { key = "cooldown", label = "冷却", body = "非战斗，冷却中" },
-      { key = "selfbuff", label = "追踪", body = "你身上有闪避效果" },
+      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
+      { key = "cooldown", label = "冷却", body = "非战斗，冷却中时显示" },
+      { key = "selfbuff", label = "追踪", body = "你身上有闪避效果时显示" },
     },
   },
   blade_flurry = {
     name = "剑刃乱舞", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪" },
-      { key = "cooldown", label = "冷却", body = "非战斗，冷却中" },
-      { key = "selfbuff", label = "追踪", body = "你身上有剑刃乱舞效果" },
+      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
+      { key = "cooldown", label = "冷却", body = "非战斗，冷却中时显示" },
+      { key = "selfbuff", label = "追踪", body = "你身上有剑刃乱舞效果时显示" },
     },
   },
   adrenaline_rush = {
     name = "冲动", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪" },
-      { key = "cooldown", label = "冷却", body = "非战斗，冷却中" },
-      { key = "selfbuff", label = "追踪", body = "你身上有冲动效果" },
+      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
+      { key = "cooldown", label = "冷却", body = "非战斗，冷却中时显示" },
+      { key = "selfbuff", label = "追踪", body = "你身上有冲动效果时显示" },
     },
   },
   sap = {
     name = "闷棍", areas = "追踪", modes = {
-      { key = "selfbuff", label = "追踪", body = "对敌人释放闷棍后，切换目标不影响追踪" },
+      { key = "selfbuff", label = "追踪", body = "对敌人释放闷棍后显示，切换目标不影响追踪" },
     },
   },
   premeditation = {
     name = "预谋", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "选定敌对目标，连击点 <= 3，冷却就绪" },
-      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中" },
+      { key = "ready", label = "就绪", body = "选定敌对目标，连击点 <= 3，冷却就绪时显示" },
+      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中时显示" },
     },
   },
   ghostly_strike = {
     name = "鬼魅攻击", areas = "技能", modes = {
       {
         key = "ready", label = "就绪",
-        body = "战斗中，选定敌对目标，目标没有绞喉，冷却就绪",
+        body = "战斗中，选定敌对目标，目标没有绞喉，冷却就绪时显示",
         note = "需在暴雪CDM中配置绞喉监控",
       },
-      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中" },
+      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中时显示" },
     },
   },
 }
