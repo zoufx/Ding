@@ -187,10 +187,10 @@ local skillCount = 0
 for _ in pairs(NS.classRules.ROGUE.skills) do skillCount = skillCount + 1 end
 check("加载：盗贼技能池 20 个技能", skillCount == 20, skillCount)
 local ghostReadyRule = NS.GetSkill("ghostly_strike").modes.ready
-check("加载：mode 文案使用 description/cdmWarning 字段，不再使用 cdmHint",
-  ghostReadyRule.description == "冷却就绪，战斗中，目标可攻击，目标没有绞喉时显示"
-  and ghostReadyRule.cdmWarning == "需要在暴雪CDM配置绞喉监控才生效"
-  and ghostReadyRule.cdmHint == nil)
+check("加载：mode 文案使用 description/note 字段，不再使用 cdmWarning/cdmHint",
+  ghostReadyRule.description == "战斗中，选定敌对目标，目标没有绞喉，冷却就绪"
+  and ghostReadyRule.note == "需在暴雪CDM中配置绞喉监控"
+  and ghostReadyRule.cdmWarning == nil and ghostReadyRule.cdmHint == nil)
 
 -- 1a. mode / areaType 枚举：唯一有序定义，值仍是存档里的原字符串。
 check("枚举：ModeDefs 顺序/标签派生 Mode 常量，旧顺序表已删除",
@@ -2148,7 +2148,7 @@ do
     check("圣骑士：" .. case.name .. " 就绪条件为战斗中/敌方目标/可用",
       ready ~= nil and ready.combat == "combat" and ready.needTarget == "enemy"
       and ready.usable == true and ready.special == nil
-      and ready.description == "冷却就绪，战斗中，目标可攻击时显示")
+      and ready.description == "战斗中，选定敌对目标，冷却就绪")
 
     resetState()
     for _, spellId in ipairs(case.spells) do LEARNED[spellId] = true end
@@ -2207,8 +2207,8 @@ do
   check("圣骑士：正义之怒空缺条件",
     mode ~= nil and mode.combat == "all" and mode.needTarget == "enemy"
     and mode.usable == false and mode.special == "righteous_fury_missing"
-    and mode.description == "目标可攻击，自身没有正义之怒时显示"
-    and mode.cdmWarning == "需要在暴雪CDM配置正义之怒监控才生效")
+    and mode.description == "选定敌对目标，自身没有正义之怒"
+    and mode.note == "需在暴雪CDM中配置正义之怒监控")
   local cdmDef = paladin and paladin.cdmAuras and paladin.cdmAuras.righteous_fury
   check("圣骑士：正义之怒 CDM 定义",
     cdmDef ~= nil and cdmDef.cooldownID == 200289
@@ -2307,8 +2307,8 @@ do
   check("祝福：只在非战斗、敌方目标下空缺提醒",
     mode ~= nil and mode.combat == "out" and mode.needTarget == "enemy"
     and mode.usable == false and mode.special == "blessings_missing"
-    and mode.description == "非战斗，目标可攻击，自身没有力量祝福、王者祝福、智慧祝福时显示"
-    and mode.cdmWarning == nil)
+    and mode.description == "非战斗，选定敌对目标，自身同时缺失力量祝福 / 王者祝福 / 智慧祝福"
+    and mode.note == nil)
   local condition = paladin and paladin.conditions and paladin.conditions.blessings_missing
   local auraCheck = condition and condition.auras and condition.auras[1]
   check("祝福：空缺声明为 player 的 19 个法术都不存在",
@@ -2434,8 +2434,8 @@ do
   check("圣印：只在空缺模式、目标可攻击时提醒",
     mode ~= nil and mode.combat == "all" and mode.needTarget == "enemy"
     and mode.usable == false and mode.special == "seals_missing"
-    and mode.description == "目标可攻击，自身没有圣印时显示"
-    and mode.cdmWarning == "需要在暴雪CDM配置圣印监控才生效")
+    and mode.description == "选定敌对目标，自身没有圣印"
+    and mode.note == "需在暴雪CDM中配置圣印监控")
   local cdmDef = paladin and paladin.cdmAuras and paladin.cdmAuras.seals
   check("圣印：CDM 定义使用通用圣印条目",
     cdmDef ~= nil and cdmDef.cooldownID == 200340
@@ -2566,7 +2566,7 @@ do
   local aurasOk = mode ~= nil and type(mode.auraIDs) == "table"
     and #mode.auraIDs == 1 and mode.auraIDs[1] == 17941
   check("术士：暗影冥思只追踪自身光环 17941",
-    aurasOk and mode.description == "获得暗影冥思效果时显示，暗影箭施放或效果结束即消失")
+    aurasOk and mode.description == "你身上有暗影冥思效果")
   check("术士：夜幕天赋节点",
     talent ~= nil and talent.treeID == 1116 and talent.nodeID == 105914
     and talent.maxRank == 2)
@@ -2603,7 +2603,7 @@ do
     and skill.learnedSpell == nil and skill.spells == nil and skill.texture == nil
     and skill.group == 11580 and skill.order == 2 and modeCount == 1
     and mode ~= nil and type(mode.auraIDs) == "table" and #mode.auraIDs == 1
-    and mode.auraIDs[1] == 1310703 and mode.description == "获得毒针效果时显示，效果结束即消失")
+    and mode.auraIDs[1] == 1310703 and mode.description == "你身上有毒针效果")
   check("盗贼：毒针不配 spells 时图标回退到追踪光环 1310703",
     NS.GetSkillTexture(skill) == 100000 + 1310703)
   check("盗贼：毒针天赋节点（树 1111、节点 105712、满级 1）",

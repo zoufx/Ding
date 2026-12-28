@@ -113,21 +113,18 @@ local GOLD_TEXT_PREFIX = string.format("|cff%02x%02x%02x",
   math.floor(COLOR.gold[2] * 255 + 0.5),
   math.floor(COLOR.gold[3] * 255 + 0.5))
 
-local function AddModeConditionLine(tooltip, skill, mode, withModeLabel, indent)
+local function AddModeConditionLine(tooltip, skill, mode, prefix)
   local data = SkillModeData(skill, mode)
   if not data then return end
   local description = type(data.description) == "string" and data.description or ""
-  local warning = type(data.cdmWarning) == "string" and data.cdmWarning or ""
-  if description == "" and warning == "" then return end
+  local note = type(data.note) == "string" and data.note or ""
+  if description == "" and note == "" then return end
   local text = description
-  if warning ~= "" then
-    if text ~= "" then text = text .. "，" end
-    text = text .. GOLD_TEXT_PREFIX .. warning .. "|r"
+  if note ~= "" then
+    if text ~= "" then text = text .. "；" end
+    text = text .. GOLD_TEXT_PREFIX .. note .. "|r"
   end
-  if withModeLabel then
-    text = (MODE_LABEL[mode] or mode) .. "：" .. text
-  end
-  if indent then text = indent .. text end
+  if prefix then text = prefix .. text end
   tooltip:AddLine(text, 1, 1, 1, true)
 end
 
@@ -411,28 +408,19 @@ end
 
 local function AddSkillPoolTooltipLines(tooltip, skill)
   local support = A.SkillSupport(skill)
-  local areas = {}
-  local supported = {}
-  local supportedModes = {}
-  for _, item in ipairs(support) do
-    areas[#areas + 1] = TYPE_LABEL[item.areaType] or item.areaType
-    for _, mode in ipairs(item.modes) do supported[mode] = true end
-  end
-  for _, modeDef in ipairs(ns.ModeDefs) do
-    local mode = modeDef.value
-    if supported[mode] then supportedModes[#supportedModes + 1] = mode end
-  end
   -- 第 1 行是技能名，由 ShowSkillTooltip 在调用本函数前加入。
   local function addLine(text)
     tooltip:AddLine(text, 0.95, 0.95, 0.95, true)
   end
-  addLine("支持区域：" .. (#areas > 0 and table.concat(areas, " | ") or "无"))
-  if #supportedModes == 0 then
-    addLine("支持监控：无")
+  if #support == 0 then
+    addLine("暂无可配置的区域与监控")
   else
-    addLine("支持监控：")
-    for _, mode in ipairs(supportedModes) do
-      AddModeConditionLine(tooltip, skill, mode, true, "    ")
+    for _, item in ipairs(support) do
+      local areaLabel = TYPE_LABEL[item.areaType] or item.areaType
+      for _, mode in ipairs(item.modes) do
+        local prefix = "在「" .. areaLabel .. "」区域配置「" .. (MODE_LABEL[mode] or mode) .. "」："
+        AddModeConditionLine(tooltip, skill, mode, prefix)
+      end
     end
   end
   if not IsSkillLearned(skill) then
@@ -515,7 +503,7 @@ local function ShowModeTooltip(owner, skill, mode, usable)
     end
     GameTooltip:AddLine(title, 1, 0.82, 0.0, true)
     if usable then
-      AddModeConditionLine(GameTooltip, skill, mode, false)
+      AddModeConditionLine(GameTooltip, skill, mode)
     else
       GameTooltip:AddLine("这条关联在当前区域不可用。", 1, 0.35, 0.30, true)
     end

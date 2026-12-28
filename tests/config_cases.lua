@@ -95,31 +95,35 @@ local EXPECTED_RESET = "|r"
 local EXPECTED_SKILL_TIPS = {
   cheap_shot = {
     name = "偷袭", areas = "目标", modes = {
-      { key = "targetdebuff", label = "目标", body = "你施加给当前目标的偷袭效果存在时显示，切换目标或效果结束即消失" },
+      { key = "targetdebuff", label = "目标", body = "目标身上有你的偷袭" },
     },
   },
   cold_blood = {
     name = "冷血", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，目标可攻击时显示" },
-      { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
+      { key = "ready", label = "就绪", body = "选定敌对目标，冷却就绪" },
+      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中" },
     },
   },
   gouge = {
     name = "凿击", areas = "追踪", modes = {
-      { key = "selfbuff", label = "追踪", body = "对敌人释放凿击后显示，切换目标不影响追踪，直到凿击效果结束" },
+      { key = "selfbuff", label = "追踪", body = "对敌人释放凿击后，切换目标不影响追踪" },
     },
   },
   strike = {
     name = "刺击", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，战斗中，目标可攻击；敏锐天赋「靴中剑」点满 5 级时，连击点小于等于 3 时显示" },
+      {
+        key = "ready", label = "就绪",
+        body = "战斗中，选定敌对目标，冷却就绪",
+        note = "敏锐天赋「靴中剑」点满 5 级时，还需连击点 <= 3",
+      },
     },
   },
   rupture = {
     name = "割裂", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，目标可攻击，目标没有割裂，连击点 4/5 时显示",
-        warning = "需要在暴雪CDM配置割裂监控才生效",
+        body = "战斗中，选定敌对目标，目标没有割裂，连击点 >= 4",
+        note = "需在暴雪CDM中配置割裂监控",
       },
     },
   },
@@ -127,8 +131,8 @@ local EXPECTED_SKILL_TIPS = {
     name = "切割", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，目标可攻击，自身没有切割，连击点 1 及以上时显示",
-        warning = "需要在暴雪CDM配置切割监控才生效",
+        body = "战斗中，选定敌对目标，自身没有切割，连击点 >= 1",
+        note = "需在暴雪CDM中配置切割监控",
       },
     },
   },
@@ -136,111 +140,120 @@ local EXPECTED_SKILL_TIPS = {
     name = "死亡印记", areas = "技能 | 目标", modes = {
       {
         key = "ready", label = "就绪",
-        body = "冷却就绪，战斗中，目标可攻击，目标有绞喉和割裂，连击点 4/5 时显示",
-        warning = "需要在暴雪CDM配置绞喉和割裂监控才生效",
+        body = "战斗中，选定敌对目标，目标有绞喉和割裂，连击点 >= 4，冷却就绪",
+        note = "需在暴雪CDM中配置绞喉和割裂监控",
       },
-      { key = "targetdebuff", label = "目标", body = "你施加给当前目标的死亡印记效果存在时显示，切换目标或效果结束即消失" },
+      { key = "targetdebuff", label = "目标", body = "目标身上有你的死亡印记" },
     },
   },
   poison = {
     name = "毒药", areas = "技能", modes = {
-      { key = "missing", label = "空缺", body = "目标可攻击，任一已装备武器缺少有效毒药，或其毒药剩余时间不足 5 分钟、剩余次数不足 20 时显示" },
+      { key = "missing", label = "空缺", body = "选定敌对目标，主 / 副手武器未涂有效毒药，或毒药剩余不足 5 分钟 / 20 次" },
     },
   },
   poison_needle = {
     name = "毒针", areas = "追踪", modes = {
-      { key = "selfbuff", label = "追踪", body = "获得毒针效果时显示，效果结束即消失" },
+      { key = "selfbuff", label = "追踪", body = "你身上有毒针效果" },
     },
   },
   sprint = {
     name = "疾跑", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
-      { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
-      { key = "selfbuff", label = "追踪", body = "获得疾跑效果时显示，效果结束即消失" },
+      { key = "ready", label = "就绪", body = "冷却就绪" },
+      { key = "cooldown", label = "冷却", body = "非战斗，冷却中" },
+      { key = "selfbuff", label = "追踪", body = "你身上有疾跑效果" },
     },
   },
   garrote = {
     name = "绞喉", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，目标可攻击，目标没有绞喉，连击点小于等于 3 时显示",
-        warning = "需要在暴雪CDM配置绞喉监控才生效",
+        body = "战斗中，选定敌对目标，目标没有绞喉，连击点 <= 3",
+        note = "需在暴雪CDM中配置绞喉监控",
       },
     },
   },
   kidney_shot = {
     name = "肾击", areas = "技能 | 目标", modes = {
-      { key = "cooldown", label = "冷却", body = "冷却中时显示" },
-      { key = "targetdebuff", label = "目标", body = "你施加给当前目标的肾击效果存在时显示，切换目标或效果结束即消失" },
+      { key = "cooldown", label = "冷却", body = "冷却中" },
+      { key = "targetdebuff", label = "目标", body = "目标身上有你的肾击" },
     },
   },
   blind = {
     name = "致盲", areas = "追踪", modes = {
-      { key = "selfbuff", label = "追踪", body = "对敌人释放致盲后显示，切换目标不影响追踪，直到致盲效果结束" },
+      { key = "selfbuff", label = "追踪", body = "对敌人释放致盲后，切换目标不影响追踪" },
     },
   },
   riposte = {
     name = "还击", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，战斗中，目标可攻击时显示" },
+      { key = "ready", label = "就绪", body = "战斗中，选定敌对目标，冷却就绪" },
     },
   },
   evasion = {
     name = "闪避", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
-      { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
-      { key = "selfbuff", label = "追踪", body = "获得闪避效果时显示，效果结束即消失" },
+      { key = "ready", label = "就绪", body = "冷却就绪" },
+      { key = "cooldown", label = "冷却", body = "非战斗，冷却中" },
+      { key = "selfbuff", label = "追踪", body = "你身上有闪避效果" },
     },
   },
   blade_flurry = {
     name = "剑刃乱舞", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
-      { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
-      { key = "selfbuff", label = "追踪", body = "获得剑刃乱舞效果时显示，效果结束即消失" },
+      { key = "ready", label = "就绪", body = "冷却就绪" },
+      { key = "cooldown", label = "冷却", body = "非战斗，冷却中" },
+      { key = "selfbuff", label = "追踪", body = "你身上有剑刃乱舞效果" },
     },
   },
   adrenaline_rush = {
     name = "冲动", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
-      { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
-      { key = "selfbuff", label = "追踪", body = "获得冲动效果时显示，效果结束即消失" },
+      { key = "ready", label = "就绪", body = "冷却就绪" },
+      { key = "cooldown", label = "冷却", body = "非战斗，冷却中" },
+      { key = "selfbuff", label = "追踪", body = "你身上有冲动效果" },
     },
   },
   sap = {
     name = "闷棍", areas = "追踪", modes = {
-      { key = "selfbuff", label = "追踪", body = "对敌人释放闷棍后显示，切换目标不影响追踪，直到闷棍效果结束" },
+      { key = "selfbuff", label = "追踪", body = "对敌人释放闷棍后，切换目标不影响追踪" },
     },
   },
   premeditation = {
     name = "预谋", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，目标可攻击，连击点小于等于 3 时显示" },
-      { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
+      { key = "ready", label = "就绪", body = "选定敌对目标，连击点 <= 3，冷却就绪" },
+      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中" },
     },
   },
   ghostly_strike = {
     name = "鬼魅攻击", areas = "技能", modes = {
       {
         key = "ready", label = "就绪",
-        body = "冷却就绪，战斗中，目标可攻击，目标没有绞喉时显示",
-        warning = "需要在暴雪CDM配置绞喉监控才生效",
+        body = "战斗中，选定敌对目标，目标没有绞喉，冷却就绪",
+        note = "需在暴雪CDM中配置绞喉监控",
       },
-      { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
+      { key = "cooldown", label = "冷却", body = "非战斗，选定敌对目标，冷却中" },
     },
   },
 }
 
 local function expectedConditionText(mode)
   local text = mode.body
-  if mode.warning then
-    text = text .. "，" .. EXPECTED_GOLD .. mode.warning .. EXPECTED_RESET
+  if mode.note then
+    text = text .. "；" .. EXPECTED_GOLD .. mode.note .. EXPECTED_RESET
   end
   return text
 end
 
+local EXPECTED_MODE_AREA = {
+  ready = "技能",
+  cooldown = "技能",
+  missing = "技能",
+  selfbuff = "追踪",
+  targetdebuff = "目标",
+}
+
 local function expectedPoolLines(skillId)
   local entry = assert(EXPECTED_SKILL_TIPS[skillId], "缺少技能池期望：" .. tostring(skillId))
-  local lines = { entry.name, "支持区域：" .. entry.areas, "支持监控：" }
+  local lines = { entry.name }
   for _, mode in ipairs(entry.modes) do
-    lines[#lines + 1] = "    " .. mode.label .. "：" .. expectedConditionText(mode)
+    lines[#lines + 1] = "在「" .. EXPECTED_MODE_AREA[mode.key] .. "」区域配置「"
+      .. mode.label .. "」：" .. expectedConditionText(mode)
   end
   return lines
 end
@@ -1065,16 +1078,14 @@ check("界面：技能格使用原生图标高亮，不再套自绘卡片底",
 hover(ghostCell, true)
 local ghostTip = table.concat(TOOLTIP.lines, "\n")
 local expectedGhostTip = expectedPoolLines("ghostly_strike")
-check("配置：技能池 Tooltip 逐 mode 显示完整条件句（CDM 句局部黄字）",
+check("配置：技能池 Tooltip 逐 mode 显示条件短语（尾注局部黄字）",
   TOOLTIP.shown and textLinesEqual(TOOLTIP.lines, expectedGhostTip)
   and TOOLTIP.lineObjects[2].fontObject == nil and TOOLTIP.lineObjects[3].fontObject == nil
-  and TOOLTIP.lineObjects[4].fontObject == nil and TOOLTIP.lineObjects[5].fontObject == nil
   and TOOLTIP.colors and TOOLTIP.colors[1][1] == 1 and TOOLTIP.colors[1][2] == 0.82
   and TOOLTIP.colors[2][1] > 0.9 and TOOLTIP.colors[2][2] > 0.9 and TOOLTIP.colors[2][3] > 0.9
   and TOOLTIP.colors[3][1] > 0.9 and TOOLTIP.colors[3][2] > 0.9 and TOOLTIP.colors[3][3] > 0.9
-  and TOOLTIP.colors[4][1] == 1 and TOOLTIP.colors[4][2] == 1 and TOOLTIP.colors[4][3] == 1
-  and TOOLTIP.colors[5][1] == 1 and TOOLTIP.colors[5][2] == 1 and TOOLTIP.colors[5][3] == 1
-  and ghostTip:find(EXPECTED_GOLD .. "需要在暴雪CDM配置绞喉监控才生效" .. EXPECTED_RESET, 1, true)
+  and ghostTip:find(EXPECTED_GOLD .. "需在暴雪CDM中配置绞喉监控" .. EXPECTED_RESET, 1, true)
+  and not ghostTip:find("支持区域", 1, true) and not ghostTip:find("支持监控", 1, true)
   and not ghostTip:find("额外判断", 1, true)
   and not ghostTip:find("就绪 | 冷却", 1, true)
   and not ghostTip:find("显示你配置的技能状态", 1, true)
@@ -1116,11 +1127,11 @@ sapSkill.modes.selfbuff.description = "敌人身上有你的闷棍光环时显�
 hover(sapCell, true)
 check("配置：技能池 Tooltip 随 mode 的 description 更新",
   textLinesEqual(TOOLTIP.lines, {
-    "闷棍", "支持区域：追踪", "支持监控：",
-    "    追踪：敌人身上有你的闷棍光环时显示。",
+    "闷棍",
+    "在「追踪」区域配置「追踪」：敌人身上有你的闷棍光环时显示。",
   }), textLinesDiff(TOOLTIP.lines, {
-    "闷棍", "支持区域：追踪", "支持监控：",
-    "    追踪：敌人身上有你的闷棍光环时显示。",
+    "闷棍",
+    "在「追踪」区域配置「追踪」：敌人身上有你的闷棍光环时显示。",
   }))
 hover(sapCell, false)
 sapSkill.modes.selfbuff.description = sapOriginalDescription
