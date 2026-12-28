@@ -188,7 +188,7 @@ for _ in pairs(NS.classRules.ROGUE.skills) do skillCount = skillCount + 1 end
 check("加载：盗贼技能池 20 个技能", skillCount == 20, skillCount)
 local ghostReadyRule = NS.GetSkill("ghostly_strike").modes.ready
 check("加载：mode 文案使用 description/cdmWarning 字段，不再使用 cdmHint",
-  ghostReadyRule.description == "冷却就绪，技能可用，战斗中，目标可攻击，目标没有绞喉时显示"
+  ghostReadyRule.description == "冷却就绪，战斗中，目标可攻击，目标没有绞喉时显示"
   and ghostReadyRule.cdmWarning == "需要在暴雪CDM配置绞喉监控才生效"
   and ghostReadyRule.cdmHint == nil)
 
@@ -2148,7 +2148,7 @@ do
     check("圣骑士：" .. case.name .. " 就绪条件为战斗中/敌方目标/可用",
       ready ~= nil and ready.combat == "combat" and ready.needTarget == "enemy"
       and ready.usable == true and ready.special == nil
-      and ready.description == "冷却就绪，技能可用，战斗中，目标可攻击时显示")
+      and ready.description == "冷却就绪，战斗中，目标可攻击时显示")
 
     resetState()
     for _, spellId in ipairs(case.spells) do LEARNED[spellId] = true end

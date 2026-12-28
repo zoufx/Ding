@@ -100,7 +100,7 @@ local EXPECTED_SKILL_TIPS = {
   },
   cold_blood = {
     name = "冷血", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，技能可用，目标可攻击时显示" },
+      { key = "ready", label = "就绪", body = "冷却就绪，目标可攻击时显示" },
       { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
     },
   },
@@ -111,14 +111,14 @@ local EXPECTED_SKILL_TIPS = {
   },
   strike = {
     name = "刺击", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，技能可用，战斗中，目标可攻击；敏锐天赋「靴中剑」点满 5 级时，连击点小于等于 3 时显示" },
+      { key = "ready", label = "就绪", body = "冷却就绪，战斗中，目标可攻击；敏锐天赋「靴中剑」点满 5 级时，连击点小于等于 3 时显示" },
     },
   },
   rupture = {
     name = "割裂", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，目标可攻击，客户端当前可施放，目标没有割裂，连击点 4/5 时显示",
+        body = "战斗中，目标可攻击，目标没有割裂，连击点 4/5 时显示",
         warning = "需要在暴雪CDM配置割裂监控才生效",
       },
     },
@@ -127,7 +127,7 @@ local EXPECTED_SKILL_TIPS = {
     name = "切割", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，目标可攻击，客户端当前可施放，自身没有切割，连击点 1 及以上时显示",
+        body = "战斗中，目标可攻击，自身没有切割，连击点 1 及以上时显示",
         warning = "需要在暴雪CDM配置切割监控才生效",
       },
     },
@@ -136,7 +136,7 @@ local EXPECTED_SKILL_TIPS = {
     name = "死亡印记", areas = "技能 | 目标", modes = {
       {
         key = "ready", label = "就绪",
-        body = "冷却就绪，技能可用，战斗中，目标可攻击，目标有绞喉和割裂，连击点 4/5 时显示",
+        body = "冷却就绪，战斗中，目标可攻击，目标有绞喉和割裂，连击点 4/5 时显示",
         warning = "需要在暴雪CDM配置绞喉和割裂监控才生效",
       },
       { key = "targetdebuff", label = "目标", body = "你施加给当前目标的死亡印记效果存在时显示，切换目标或效果结束即消失" },
@@ -154,7 +154,7 @@ local EXPECTED_SKILL_TIPS = {
   },
   sprint = {
     name = "疾跑", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，技能可用时显示" },
+      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
       { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
       { key = "selfbuff", label = "追踪", body = "获得疾跑效果时显示，效果结束即消失" },
     },
@@ -163,7 +163,7 @@ local EXPECTED_SKILL_TIPS = {
     name = "绞喉", areas = "技能", modes = {
       {
         key = "missing", label = "空缺",
-        body = "战斗中，目标可攻击，客户端当前可施放，目标没有绞喉，连击点小于等于 3 时显示",
+        body = "战斗中，目标可攻击，目标没有绞喉，连击点小于等于 3 时显示",
         warning = "需要在暴雪CDM配置绞喉监控才生效",
       },
     },
@@ -181,26 +181,26 @@ local EXPECTED_SKILL_TIPS = {
   },
   riposte = {
     name = "还击", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，技能可用，战斗中，目标可攻击时显示" },
+      { key = "ready", label = "就绪", body = "冷却就绪，战斗中，目标可攻击时显示" },
     },
   },
   evasion = {
     name = "闪避", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，技能可用时显示" },
+      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
       { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
       { key = "selfbuff", label = "追踪", body = "获得闪避效果时显示，效果结束即消失" },
     },
   },
   blade_flurry = {
     name = "剑刃乱舞", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，技能可用时显示" },
+      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
       { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
       { key = "selfbuff", label = "追踪", body = "获得剑刃乱舞效果时显示，效果结束即消失" },
     },
   },
   adrenaline_rush = {
     name = "冲动", areas = "技能 | 追踪", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，技能可用时显示" },
+      { key = "ready", label = "就绪", body = "冷却就绪时显示" },
       { key = "cooldown", label = "冷却", body = "冷却中，非战斗时显示" },
       { key = "selfbuff", label = "追踪", body = "获得冲动效果时显示，效果结束即消失" },
     },
@@ -212,7 +212,7 @@ local EXPECTED_SKILL_TIPS = {
   },
   premeditation = {
     name = "预谋", areas = "技能", modes = {
-      { key = "ready", label = "就绪", body = "冷却就绪，技能可用，目标可攻击，连击点小于等于 3 时显示" },
+      { key = "ready", label = "就绪", body = "冷却就绪，目标可攻击，连击点小于等于 3 时显示" },
       { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
     },
   },
@@ -220,7 +220,7 @@ local EXPECTED_SKILL_TIPS = {
     name = "鬼魅攻击", areas = "技能", modes = {
       {
         key = "ready", label = "就绪",
-        body = "冷却就绪，技能可用，战斗中，目标可攻击，目标没有绞喉时显示",
+        body = "冷却就绪，战斗中，目标可攻击，目标没有绞喉时显示",
         warning = "需要在暴雪CDM配置绞喉监控才生效",
       },
       { key = "cooldown", label = "冷却", body = "冷却中，非战斗，目标可攻击时显示" },
